@@ -11,10 +11,9 @@
     "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.13 <23"
   },
   "dependencies": {
-    "@ngrok/ngrok": "^1.7.0",
     "bcryptjs": "^3.0.3",
     "bootstrap": "^5.3.8",
     "bootstrap-icons": "^1.13.2",
@@ -23,5 +22,8 @@
     "express-session": "^1.19.0",
     "multer": "^2.5.0",
     "qrcode": "^1.5.4"
+  },
+  "optionalDependencies": {
+    "@ngrok/ngrok": "^1.7.0"
   }
 }

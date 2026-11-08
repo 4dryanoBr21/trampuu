@@ -1,0 +1,30 @@
+# Blueprint do Render — https://render.com/docs/blueprint-spec
+# No painel: New + → Blueprint → selecione este repositório do GitHub.
+services:
+  - type: web
+    name: trampuu
+    runtime: node
+    region: virginia              # mais próxima do Brasil entre as regiões do Render
+    plan: starter                 # discos persistentes exigem plano pago (o free apaga banco e uploads)
+    branch: main
+    autoDeploy: true              # novo deploy a cada push na main
+    buildCommand: npm ci --omit=dev --omit=optional
+    startCommand: npm start
+    healthCheckPath: /healthz
+    disk:                         # SQLite + uploads ficam aqui e sobrevivem a deploys
+      name: trampuu-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data/db
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
+      - key: SESSION_SECRET
+        generateValue: true       # o Render gera um valor aleatório forte
+      - key: APP_NAME
+        value: Trampuu

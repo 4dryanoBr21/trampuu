@@ -26,6 +26,28 @@ docker compose exec app npm run create-admin -- email@dominio.com --reset       
 - `NGROK_DOMAIN` (opcional) fixa o endereço público com seu domínio gratuito do ngrok.
 - No container o app roda com `NODE_ENV=production`.
 
+## Deploy no Render (via GitHub)
+
+O repositório já tem um Blueprint (`render.yaml`) com tudo configurado.
+
+1. Faça push para o GitHub (branch `main`).
+2. No Render: **New + → Blueprint**, conecte o GitHub e escolha este repositório. Confirme em **Apply**.
+3. O Render cria o serviço web `trampuu` com:
+   - Node 22, `npm ci` no build e `npm start` para iniciar;
+   - **disco persistente** de 1 GB em `/var/data` (banco em `/var/data/db`, uploads em `/var/data/uploads`);
+   - `SESSION_SECRET` gerado automaticamente; health check em `/healthz`;
+   - deploy automático a cada push na `main`.
+4. Crie o primeiro admin pela aba **Shell** do serviço:
+   ```bash
+   npm run create-admin -- email@dominio.com "Nome"
+   ```
+
+Observações:
+- Disco persistente exige plano pago (**Starter** ou superior). No plano Free o sistema de arquivos é apagado a cada deploy/reinício (banco e uploads somem) e o Shell não fica disponível — use só para testes, removendo o bloco `disk` e trocando `plan` para `free`.
+- Com disco, o serviço roda em **uma única instância** (o SQLite não é compartilhado entre instâncias) e o deploy tem alguns segundos de indisponibilidade.
+- Sessões ficam no SQLite, então ninguém é deslogado em novos deploys.
+- Domínio próprio: **Settings → Custom Domains** (HTTPS automático).
+
 ## Rodando sem Docker
 
 ```bash
@@ -36,7 +58,7 @@ npm start        # http://localhost:3000   (ou: npm run dev, com recarga automá
 
 Cada usuário pode trocar a senha em **menu do usuário → Alterar senha** (`/conta/senha`; admins exigem 12+ caracteres).
 
-Variáveis de ambiente opcionais: `PORT`, `SESSION_SECRET` (defina em produção), `APP_NAME`, `DB_FILE`.
+Variáveis de ambiente opcionais: `PORT`, `SESSION_SECRET` (defina em produção), `APP_NAME`, `DATA_DIR` (pasta do banco, padrão `data/`), `UPLOADS_DIR` (pasta dos uploads, padrão `uploads/`), `DB_FILE` (caminho completo do banco, tem prioridade sobre `DATA_DIR`).
 
 ## Fluxos implementados
 
@@ -78,9 +100,11 @@ Variáveis de ambiente opcionais: `PORT`, `SESSION_SECRET` (defina em produção
 
 ## Estrutura
 ```
+render.yaml          Blueprint de deploy no Render
 server.js            app Express
 db.js                esquema SQLite e helpers
 lib/helpers.js       auth, uploads, validações, formatação
+lib/session-store.js sessões persistidas no SQLite
 routes/              public, auth, account, jobs (chat), notifications, files, admin
 views/               templates EJS (Bootstrap 5)
 public/              CSS e JS do front

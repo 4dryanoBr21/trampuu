@@ -2,17 +2,22 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const session = require('express-session');
-const { one, all, hasPaidFee } = require('./db');
+const { db, one, all, hasPaidFee } = require('./db');
+const SQLiteStore = require('./lib/session-store');
 const h = require('./lib/helpers');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
 app.locals.APP_NAME = process.env.APP_NAME || 'Trampuu';
 
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.disable('x-powered-by');
-app.set('trust proxy', 1); // ngrok/proxy reverso
+app.set('trust proxy', 1); // Render/ngrok/proxy reverso (HTTPS termina no proxy)
+
+// Health check (Render) — responde antes de sessão/banco de dados por requisição
+app.get('/healthz', (req, res) => res.type('text').send('ok'));
 
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use(express.json({ limit: '1mb' }));
@@ -21,13 +26,19 @@ app.use('/uploads', express.static(h.PUBLIC_DIR, { maxAge: '7d' }));
 app.use('/vendor/bootstrap', express.static(path.join(__dirname, 'node_modules/bootstrap/dist')));
 app.use('/vendor/icons', express.static(path.join(__dirname, 'node_modules/bootstrap-icons/font')));
 
+if (IS_PROD && !process.env.SESSION_SECRET) {
+  console.warn('[aviso] SESSION_SECRET não definido: as sessões serão invalidadas a cada reinício.');
+}
+
 app.use(session({
   name: 'sid',
+  store: new SQLiteStore(),
   secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
   resave: false,
   saveUninitialized: false,
   // SameSite=lax impede que outros sites façam POSTs autenticados (proteção CSRF)
-  cookie: { httpOnly: true, sameSite: 'lax', maxAge: 1000 * 60 * 60 * 24 * 7 },
+  // secure 'auto': cookie só via HTTPS quando a requisição chegou por HTTPS (Render), mas segue funcionando em http://localhost
+  cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 1000 * 60 * 60 * 24 * 7 },
 }));
 
 // Cabeçalhos básicos de segurança
@@ -91,10 +102,23 @@ app.use((err, req, res, next) => {
   res.status(status).render('error', { title: 'Erro', message });
 });
 
-app.listen(PORT, async () => {
+const server = app.listen(PORT, async () => {
   console.log(`${app.locals.APP_NAME} rodando em http://localhost:${PORT}`);
   if (process.env.NGROK === '1') await startTunnel();
 });
+
+// Desligamento gracioso (o Render envia SIGTERM em cada deploy/reinício):
+// termina as requisições em andamento e fecha o SQLite (checkpoint do WAL).
+function shutdown(signal) {
+  console.log(`[${signal}] encerrando...`);
+  server.close(() => {
+    try { db.close(); } catch { /* já fechado */ }
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 10000).unref();
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
 // ---------- Acesso externo via ngrok (npm run share) ----------
 async function startTunnel() {

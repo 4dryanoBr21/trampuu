@@ -3,7 +3,8 @@ const path = require('path');
 const fs = require('fs');
 const { DatabaseSync } = require('node:sqlite');
 
-const DATA_DIR = path.join(__dirname, 'data');
+// DATA_DIR permite apontar para um disco persistente (ex.: /var/data no Render)
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'trampuu.db'));
@@ -218,4 +219,14 @@ function hasPaidFee(userId) {
   return Boolean(one(`SELECT 1 FROM payments WHERE user_id = ? AND status = 'aprovado'`, userId));
 }
 
-module.exports = { audit, getSetting, setSetting, hasPaidFee, db, one, all, run, tx, notify, providerStats, providerCategories, providerNeighborhoods };
+// ---------- Sessões persistentes (sobrevivem a deploys/reinícios) ----------
+db.exec(`
+CREATE TABLE IF NOT EXISTS sessions (
+  sid TEXT PRIMARY KEY,
+  sess TEXT NOT NULL,
+  expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires);
+`);
+
+module.exports = { DATA_DIR, audit, getSetting, setSetting, hasPaidFee, db, one, all, run, tx, notify, providerStats, providerCategories, providerNeighborhoods };
