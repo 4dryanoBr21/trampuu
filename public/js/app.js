@@ -84,3 +84,22 @@ document.addEventListener('click', async e => {
   btn.innerHTML = '<i class="bi bi-check2"></i> Copiado!';
   setTimeout(() => { btn.innerHTML = original; }, 2000);
 });
+
+// Confirmações (substitui os atributos onsubmit/onclick inline, bloqueados pela CSP).
+// O texto vem de data-confirm e é exibido como texto puro — nunca executado como código.
+document.addEventListener('submit', e => {
+  const form = e.target.closest('form[data-confirm]');
+  if (form && !confirm(form.dataset.confirm)) e.preventDefault();
+});
+document.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-confirm], input[type=submit][data-confirm]');
+  if (btn && !confirm(btn.dataset.confirm)) e.preventDefault();
+});
+
+// Linhas clicáveis (data-href) — apenas caminhos internos
+document.addEventListener('click', e => {
+  const row = e.target.closest('[data-href]');
+  if (!row || e.target.closest('a, button, input, form')) return;
+  const href = row.dataset.href;
+  if (/^\/(?![\/\\])/.test(href)) location.href = href;
+});

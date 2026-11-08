@@ -2,5 +2,9 @@ node_modules
 data
 uploads
 .env
+.env.*
+!.env.example
 .git
 *.log
+.claude
+test

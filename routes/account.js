@@ -12,7 +12,7 @@ router.use(h.requireAuth);
 const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
 
 function removePublicFile(name) {
-  if (name && !name.startsWith('seed/')) fs.rm(path.join(h.PUBLIC_DIR, name), { force: true }, () => {});
+  if (name && !name.startsWith('seed/') && !name.includes('..')) fs.rm(path.join(h.PUBLIC_DIR, name), { force: true }, () => {});
 }
 
 // ---------- Painel ----------
@@ -45,21 +45,36 @@ router.get('/perfil', (req, res) => {
 });
 
 router.post('/perfil', h.uploadPublicImage.single('avatar'), (req, res) => {
-  const b = req.body;
   const u = req.user;
+  const t = (k, max) => h.str(req.body[k], max).trim();
+  // Após o envio/aprovação dos documentos, o nome fica travado (só o suporte altera):
+  // impede que um perfil verificado troque de identidade.
+  const nameLocked = ['em_analise', 'aprovado'].includes(u.verification_status);
+  const b = {
+    name: nameLocked ? u.name : t('name', 120),
+    phone: h.onlyDigits(t('phone', 30)),
+    bio: t('bio', 2000),
+    years_experience: Number(t('years_experience', 4)),
+    cep: h.onlyDigits(t('cep', 12)),
+    street: t('street', 150), number: t('number', 20), complement: t('complement', 100),
+    neighborhood: t('neighborhood', 100), city: t('city', 100), state: t('state', 2),
+  };
   const errors = [];
-  const phone = h.onlyDigits(b.phone);
-  if (b.name?.trim().length < 3) errors.push('Nome inválido.');
+  const phone = b.phone;
+  if (b.name.length < 3) errors.push('Nome inválido.');
   if (phone && (phone.length < 10 || phone.length > 11)) errors.push('Telefone deve ter DDD + número.');
-  const cep = h.onlyDigits(b.cep);
+  const cep = b.cep;
   if (cep && cep.length !== 8) errors.push('CEP deve ter 8 dígitos.');
   if (b.state && !UFS.includes(b.state)) errors.push('UF inválida.');
+  if (t('years_experience', 4) && (!Number.isInteger(b.years_experience) || b.years_experience < 0 || b.years_experience > 70)) {
+    errors.push('Anos de experiência inválido (0 a 70).');
+  }
 
   let categoryIds = [];
   let hoods = [];
   if (u.role === 'prestador') {
-    categoryIds = [].concat(b.categories || []).map(Number).filter(Boolean);
-    hoods = [...new Set(String(b.neighborhoods || '').split(/[,;\n]/).map(s => s.trim()).filter(Boolean))].slice(0, 30);
+    categoryIds = h.validCategoryIds(req.body.categories);
+    hoods = [...new Set(h.str(req.body.neighborhoods, 5000).split(/[,;\n]/).map(s => s.trim().slice(0, 80)).filter(Boolean))].slice(0, 30);
     if (!categoryIds.length) errors.push('Selecione ao menos uma área de atuação.');
     if (!hoods.length) errors.push('Informe ao menos um bairro atendido.');
   }
@@ -75,9 +90,9 @@ router.post('/perfil', h.uploadPublicImage.single('avatar'), (req, res) => {
   tx(() => {
     run(`UPDATE users SET name=?, phone=?, bio=?, years_experience=?, cep=?, street=?, number=?, complement=?,
            neighborhood=?, city=?, state=? ${req.file ? ', avatar=?' : ''} WHERE id=?`,
-      b.name.trim(), phone || null, b.bio?.trim() || null, Number(b.years_experience) || null,
-      cep || null, b.street?.trim() || null, b.number?.trim() || null, b.complement?.trim() || null,
-      b.neighborhood?.trim() || null, b.city?.trim() || null, b.state || null,
+      b.name, phone || null, b.bio || null, b.years_experience || null,
+      cep || null, b.street || null, b.number || null, b.complement || null,
+      b.neighborhood || null, b.city || null, b.state || null,
       ...(req.file ? [req.file.filename] : []), u.id);
     if (u.role === 'prestador') {
       run('DELETE FROM provider_categories WHERE user_id = ?', u.id);
@@ -102,10 +117,13 @@ router.post('/perfil', h.uploadPublicImage.single('avatar'), (req, res) => {
 router.get('/senha', (req, res) => res.render('account/password', { title: 'Alterar senha', errors: [] }));
 
 router.post('/senha', (req, res) => {
-  const { current = '', password = '', password2 = '' } = req.body;
+  const current = h.str(req.body.current, 1000);
+  const password = h.str(req.body.password, 1000);
+  const password2 = h.str(req.body.password2, 1000);
   const errors = [];
-  if (!bcrypt.compareSync(String(current), req.user.password_hash)) errors.push('Senha atual incorreta.');
+  if (!bcrypt.compareSync(current, req.user.password_hash)) errors.push('Senha atual incorreta.');
   if (password.length < (req.user.role === 'admin' ? 12 : 8)) errors.push(`A nova senha deve ter pelo menos ${req.user.role === 'admin' ? 12 : 8} caracteres.`);
+  else if (Buffer.byteLength(password) > 72) errors.push('A nova senha deve ter no máximo 72 caracteres.');
   if (password !== password2) errors.push('As senhas não conferem.');
   if (errors.length) return res.status(422).render('account/password', { title: 'Alterar senha', errors });
   const now = Date.now();
@@ -133,7 +151,7 @@ router.post('/verificacao', docFields, (req, res) => {
     return res.redirect('/conta/verificacao');
   }
   const errors = [];
-  const cpf = h.onlyDigits(req.body.cpf);
+  const cpf = h.onlyDigits(h.str(req.body.cpf, 30));
   if (!h.isValidCPF(cpf)) errors.push('CPF inválido.');
   else if (one('SELECT 1 FROM users WHERE cpf = ? AND id <> ?', cpf, u.id)) errors.push('Este CPF já está vinculado a outra conta.');
   for (const [field, label] of [['doc_cpf', 'Documento com CPF'], ['doc_antecedentes', 'Certidão de antecedentes criminais'], ['doc_selfie', 'Selfie segurando o documento']]) {
@@ -165,7 +183,7 @@ router.post('/portfolio', h.requireRole('prestador'),
   h.uploadPublicImage.fields([{ name: 'before_image', maxCount: 1 }, { name: 'after_image', maxCount: 1 }]),
   (req, res) => {
     const files = req.files || {};
-    const title = String(req.body.title || '').trim();
+    const title = h.str(req.body.title, 120).trim();
     const errors = [];
     if (!title) errors.push('Dê um título ao serviço.');
     if (!files.after_image) errors.push('A foto do resultado ("depois") é obrigatória.');
@@ -175,7 +193,7 @@ router.post('/portfolio', h.requireRole('prestador'),
       return res.status(422).render('account/portfolio', { title: 'Meu portfólio', items, errors });
     }
     run('INSERT INTO portfolio_items (provider_id, title, description, before_image, after_image) VALUES (?,?,?,?,?)',
-      req.user.id, title, req.body.description?.trim() || null,
+      req.user.id, title, h.str(req.body.description, 2000).trim() || null,
       files.before_image?.[0].filename || null, files.after_image[0].filename);
     h.flash(req, 'success', 'Trabalho adicionado ao portfólio.');
     res.redirect('/conta/portfolio');
@@ -214,7 +232,7 @@ router.post('/pagamento', h.uploadDocs.single('receipt'), async (req, res, next)
     const errors = [];
     if (!info.ready) errors.push('O pagamento ainda não está disponível. Tente mais tarde.');
     if (!req.file) errors.push('Envie o comprovante do PIX (imagem ou PDF).');
-    const payerName = String(req.body.payer_name || '').trim().slice(0, 120);
+    const payerName = h.str(req.body.payer_name, 120).trim();
     if (payerName.length < 3) errors.push('Informe o nome de quem fez o PIX (como aparece no comprovante).');
     if (errors.length) {
       discard();
@@ -245,13 +263,14 @@ router.get('/excluir', (req, res) => {
 router.post('/excluir', (req, res, next) => {
   const blockers = deletionBlockers(req.user);
   const errors = [];
-  if (!bcrypt.compareSync(String(req.body.password || ''), req.user.password_hash)) errors.push('Senha incorreta.');
-  if (String(req.body.confirm || '').trim().toUpperCase() !== 'EXCLUIR') errors.push('Digite EXCLUIR para confirmar.');
+  if (!bcrypt.compareSync(h.str(req.body.password, 1000), req.user.password_hash)) errors.push('Senha incorreta.');
+  if (h.str(req.body.confirm, 20).trim().toUpperCase() !== 'EXCLUIR') errors.push('Digite EXCLUIR para confirmar.');
   if (blockers.length || errors.length) {
     return res.status(422).render('account/delete', { title: 'Excluir conta', blockers, errors });
   }
   try { deleteAccount(req.user.id); } catch (e) { return next(e); }
-  req.session.regenerate(() => {
+  req.session.regenerate(err => {
+    if (err) return next(err);
     h.flash(req, 'success', 'Sua conta e seus dados pessoais foram excluídos. Obrigado por ter usado a plataforma.');
     res.redirect('/');
   });

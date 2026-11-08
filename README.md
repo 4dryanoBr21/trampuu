@@ -20,33 +20,11 @@ docker compose exec app npm run create-admin -- email@dominio.com "Nome"        
 docker compose exec app npm run create-admin -- email@dominio.com --reset         # gera nova senha para o admin
 ```
 
-- Local: http://localhost:3000 · Painel do ngrok (requisições, URL): http://localhost:4040
+- Local: http://localhost:3000 · Painel do ngrok (status e URL): http://localhost:4040 — a captura de requisições fica desligada para que senhas e cookies não fiquem gravados no inspetor.
 - O banco começa vazio (só com as categorias padrão). Crie o primeiro admin com o comando `create-admin` acima.
 - Banco e uploads ficam nos volumes `trampuu_trampuu-data` e `trampuu_trampuu-uploads`.
 - `NGROK_DOMAIN` (opcional) fixa o endereço público com seu domínio gratuito do ngrok.
 - No container o app roda com `NODE_ENV=production`.
-
-## Deploy no Render (via GitHub)
-
-O repositório já tem um Blueprint (`render.yaml`) com tudo configurado.
-
-1. Faça push para o GitHub (branch `main`).
-2. No Render: **New + → Blueprint**, conecte o GitHub e escolha este repositório. Confirme em **Apply**.
-3. O Render cria o serviço web `trampuu` com:
-   - Node 22, `npm ci` no build e `npm start` para iniciar;
-   - **disco persistente** de 1 GB em `/var/data` (banco em `/var/data/db`, uploads em `/var/data/uploads`);
-   - `SESSION_SECRET` gerado automaticamente; health check em `/healthz`;
-   - deploy automático a cada push na `main`.
-4. Crie o primeiro admin pela aba **Shell** do serviço:
-   ```bash
-   npm run create-admin -- email@dominio.com "Nome"
-   ```
-
-Observações:
-- Disco persistente exige plano pago (**Starter** ou superior). No plano Free o sistema de arquivos é apagado a cada deploy/reinício (banco e uploads somem) e o Shell não fica disponível — use só para testes, removendo o bloco `disk` e trocando `plan` para `free`.
-- Com disco, o serviço roda em **uma única instância** (o SQLite não é compartilhado entre instâncias) e o deploy tem alguns segundos de indisponibilidade.
-- Sessões ficam no SQLite, então ninguém é deslogado em novos deploys.
-- Domínio próprio: **Settings → Custom Domains** (HTTPS automático).
 
 ## Rodando sem Docker
 
@@ -54,11 +32,15 @@ Observações:
 npm install
 npm run create-admin -- email@dominio.com "Nome"   # primeiro administrador
 npm start        # http://localhost:3000   (ou: npm run dev, com recarga automática)
+npm run share    # igual ao start + túnel ngrok (exige NGROK_AUTHTOKEN no .env); o endereço público aparece no terminal
+npm test         # testes automatizados de segurança e integridade (banco e uploads temporários)
 ```
+
+Sem Docker o servidor escuta apenas em `127.0.0.1` (o acesso externo passa só pelo ngrok); use `HOST=0.0.0.0` para liberar a rede local.
 
 Cada usuário pode trocar a senha em **menu do usuário → Alterar senha** (`/conta/senha`; admins exigem 12+ caracteres).
 
-Variáveis de ambiente opcionais: `PORT`, `SESSION_SECRET` (defina em produção), `APP_NAME`, `DATA_DIR` (pasta do banco, padrão `data/`), `UPLOADS_DIR` (pasta dos uploads, padrão `uploads/`), `DB_FILE` (caminho completo do banco, tem prioridade sobre `DATA_DIR`).
+Variáveis de ambiente opcionais: `PORT`, `HOST` (padrão `127.0.0.1`), `SESSION_SECRET` (defina sempre que expuser pelo ngrok), `APP_NAME`, `NGROK_DOMAIN`, `DATA_DIR` (pasta do banco, padrão `data/`), `UPLOADS_DIR` (pasta dos uploads, padrão `uploads/`), `DB_FILE` (caminho completo do banco, tem prioridade sobre `DATA_DIR`).
 
 ## Fluxos implementados
 
@@ -97,10 +79,14 @@ Variáveis de ambiente opcionais: `PORT`, `SESSION_SECRET` (defina em produção
 - Validação de CPF (dígitos verificadores) e CPF único por conta.
 - Uploads com tipo e tamanho limitados; nomes aleatórios.
 - Todas as transições do chamado são validadas no servidor (quem pode fazer o quê em cada status).
+- Uploads conferidos pelo conteúdo real (assinatura do arquivo), não só pelo tipo informado pelo navegador; arquivos de usuários servidos com CSP `sandbox`.
+- CSP sem scripts inline, verificação de origem em todo POST (CSRF), HSTS quando acessado pelo túnel HTTPS.
+- Limite de tentativas de login (por e-mail e por IP) e de cadastros por IP; o IP real vem do ngrok e não pode ser forjado de fora.
+- Sem Docker, o servidor escuta só em `127.0.0.1`: o único acesso externo é o túnel ngrok.
+- `npm test` roda a suíte de segurança/integridade (`test/security.test.js`): permissões, IDOR, máquina de estados, uploads, XSS, CSRF, exclusão de conta etc.
 
 ## Estrutura
 ```
-render.yaml          Blueprint de deploy no Render
 server.js            app Express
 db.js                esquema SQLite e helpers
 lib/helpers.js       auth, uploads, validações, formatação
@@ -109,4 +95,5 @@ routes/              public, auth, account, jobs (chat), notifications, files, a
 views/               templates EJS (Bootstrap 5)
 public/              CSS e JS do front
 scripts/create-admin.js  cria/redefine administrador com senha forte
+test/                testes automatizados de segurança e integridade
 ```

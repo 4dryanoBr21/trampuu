@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const { one, all, run } = require('../db');
-const { requireAuth } = require('../lib/helpers');
+const { requireAuth, safePath } = require('../lib/helpers');
 
 router.use(requireAuth);
 
@@ -18,7 +18,7 @@ router.get('/:id/abrir', (req, res) => {
   const n = one('SELECT * FROM notifications WHERE id = ? AND user_id = ?', req.params.id, req.user.id);
   if (!n) return res.redirect('/notificacoes');
   run(`UPDATE notifications SET read_at = datetime('now') WHERE id = ?`, n.id);
-  res.redirect(n.link && n.link.startsWith('/') ? n.link : '/notificacoes');
+  res.redirect(safePath(n.link) || '/notificacoes');
 });
 
 router.post('/ler-todas', (req, res) => {

@@ -90,7 +90,7 @@
             <span class="badge text-bg-<%= f[0] %>"><%= f[1] %></span> <%= payment.exempt ? '(isento)' : h.money(payment.amount_cents) %>
           <% } else { %><span class="badge text-bg-secondary">Pendente</span><% } %>
           <% if (target.role !== 'admin' && payment?.status !== 'aprovado') { %>
-            <form method="post" action="/admin/usuarios/<%= target.id %>/isentar" class="d-inline" onsubmit="return confirm('Isentar este usuário da taxa?')"><button class="btn btn-link btn-sm p-0 ms-1">isentar</button></form>
+            <form method="post" action="/admin/usuarios/<%= target.id %>/isentar" class="d-inline" data-confirm="Isentar este usuário da taxa?"><button class="btn btn-link btn-sm p-0 ms-1">isentar</button></form>
           <% } %>
         </div>
         <div class="mb-1"><strong>Verificação:</strong> <span class="badge text-bg-<%= h.VERIFICATION[target.verification_status].color %>"><%= h.VERIFICATION[target.verification_status].label %></span></div>
@@ -110,7 +110,7 @@
           <p class="small text-body-secondary mb-0">Esta é a sua conta. Use <a href="/conta/senha">Alterar senha</a>.</p>
         <% } else { %>
           <p class="small text-body-secondary">Gera uma senha temporária aleatória e desconecta o usuário de todos os aparelhos.</p>
-          <form method="post" action="/admin/usuarios/<%= target.id %>/senha" onsubmit="return confirm('Gerar nova senha para <%= target.name %>? A senha atual deixará de funcionar.')">
+          <form method="post" action="/admin/usuarios/<%= target.id %>/senha" data-confirm="Gerar nova senha para <%= target.name %>? A senha atual deixará de funcionar.">
             <button class="btn btn-outline-warning btn-sm w-100"><i class="bi bi-arrow-repeat"></i> Gerar senha temporária</button>
           </form>
         <% } %>

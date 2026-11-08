@@ -1,7 +1,8 @@
 FROM node:22-slim
 
 ENV NODE_ENV=production \
-    PORT=3000
+    PORT=3000 \
+    HOST=0.0.0.0
 WORKDIR /app
 
 COPY package.json package-lock.json ./

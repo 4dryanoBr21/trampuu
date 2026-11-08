@@ -33,7 +33,7 @@
           <% if (st === 'pendente' && job.isClient && job.status === 'negociacao') { %>
             <div class="d-flex gap-2 mt-3">
               <form method="post" action="/chamados/<%= job.id %>/proposta/<%= m.id %>/aceitar" class="flex-grow-1"
-                    onsubmit="return confirm('Aceitar a proposta de <%= h.money(m.meta.price_cents) %>?')"><button class="btn btn-success btn-sm w-100"><i class="bi bi-check-lg"></i> Aceitar</button></form>
+                    data-confirm="Aceitar a proposta de <%= h.money(m.meta.price_cents) %>?"><button class="btn btn-success btn-sm w-100"><i class="bi bi-check-lg"></i> Aceitar</button></form>
               <form method="post" action="/chamados/<%= job.id %>/proposta/<%= m.id %>/recusar" class="flex-grow-1"><button class="btn btn-outline-danger btn-sm w-100">Recusar</button></form>
             </div>
           <% } %>

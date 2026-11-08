@@ -79,7 +79,7 @@ function removeUploaded(files) {
 function clientGate(req, res, next) {
   if (req.user.role !== 'cliente') {
     h.flash(req, 'warning', 'Apenas contas de cliente podem solicitar serviços.');
-    return res.redirect(req.get('Referrer') || '/');
+    return res.redirect(h.backUrl(req, '/'));
   }
   const pending = h.pendingRequirements(req.user);
   if (pending.length) {
@@ -91,7 +91,18 @@ function clientGate(req, res, next) {
   next();
 }
 
+// Já existe uma negociação aberta com este prestador? Evita chamados duplicados (clique duplo, reenvio do formulário)
+const MAX_OPEN_NEGOTIATIONS = 10;
+function openNegotiation(clientId, providerId) {
+  return one(`SELECT id FROM jobs WHERE client_id = ? AND provider_id = ? AND status = 'negociacao' ORDER BY id DESC`, clientId, providerId);
+}
+
 router.get('/novo', clientGate, (req, res) => {
+  const existing = openNegotiation(req.user.id, Number(req.query.prestador));
+  if (existing) {
+    h.flash(req, 'info', 'Você já tem uma negociação aberta com este profissional. Continue por aqui.');
+    return res.redirect(`/chamados/${existing.id}`);
+  }
   const provider = one(`SELECT * FROM users WHERE id = ? AND role = 'prestador' AND verification_status = 'aprovado'
     AND EXISTS (SELECT 1 FROM payments WHERE user_id = users.id AND status = 'aprovado')`, req.query.prestador);
   if (!provider) return res.status(404).render('error', { title: 'Profissional não encontrado', message: 'Selecione um profissional verificado.' });
@@ -102,9 +113,20 @@ router.post('/novo', clientGate, h.uploadChatMedia.array('media', 6), (req, res)
   const provider = one(`SELECT * FROM users WHERE id = ? AND role = 'prestador' AND verification_status = 'aprovado'
     AND EXISTS (SELECT 1 FROM payments WHERE user_id = users.id AND status = 'aprovado')`, req.body.provider_id);
   if (!provider) { removeUploaded(req.files); return res.redirect('/buscar'); }
+  const existing = openNegotiation(req.user.id, provider.id);
+  if (existing) {
+    removeUploaded(req.files);
+    h.flash(req, 'info', 'Você já tem uma negociação aberta com este profissional. Continue por aqui.');
+    return res.redirect(`/chamados/${existing.id}`);
+  }
+  if (one(`SELECT COUNT(*) AS n FROM jobs WHERE client_id = ? AND status = 'negociacao'`, req.user.id).n >= MAX_OPEN_NEGOTIATIONS) {
+    removeUploaded(req.files);
+    h.flash(req, 'warning', `Você já tem ${MAX_OPEN_NEGOTIATIONS} negociações abertas. Conclua ou encerre alguma antes de abrir outra.`);
+    return res.redirect('/conta/painel');
+  }
   const categories = providerCategories(provider.id);
-  const title = String(req.body.title || '').trim();
-  const description = String(req.body.description || '').trim();
+  const title = h.str(req.body.title, 150).trim();
+  const description = h.str(req.body.description, 4000).trim();
   const categoryId = Number(req.body.category_id);
   const errors = [];
   if (title.length < 5) errors.push('Descreva em poucas palavras o serviço (mín. 5 caracteres).');
@@ -112,7 +134,7 @@ router.post('/novo', clientGate, h.uploadChatMedia.array('media', 6), (req, res)
   if (!categories.some(c => c.id === categoryId)) errors.push('Escolha uma categoria atendida por este profissional.');
   if (errors.length) {
     removeUploaded(req.files);
-    return res.status(422).render('jobs/new', { title: 'Solicitar orçamento', provider, categories, errors, values: req.body });
+    return res.status(422).render('jobs/new', { title: 'Solicitar orçamento', provider, categories, errors, values: { title, description, category_id: categoryId } });
   }
   const jobId = tx(() => {
     const info = run('INSERT INTO jobs (client_id, provider_id, category_id, title, description) VALUES (?,?,?,?,?)',
@@ -168,7 +190,7 @@ router.post('/:id/mensagens', h.uploadChatMedia.array('media', 6), (req, res) =>
     removeUploaded(req.files);
     return done(req, res, job, 'danger', 'Este chamado não aceita novas mensagens.');
   }
-  const body = String(req.body.body || '').trim().slice(0, 4000);
+  const body = h.str(req.body.body, 4000).trim();
   if (!body && !req.files?.length) return done(req, res, job, 'danger', 'Mensagem vazia.');
   tx(() => {
     if (body) addMessage(job.id, req.user.id, 'text', body);
@@ -190,7 +212,7 @@ router.post('/:id/localizacao', (req, res) => {
   if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng)) {
     meta.lat = +lat.toFixed(6); meta.lng = +lng.toFixed(6);
   }
-  const note = String(req.body.note || '').trim().slice(0, 500);
+  const note = h.str(req.body.note, 500).trim();
   tx(() => {
     addMessage(job.id, u.id, 'location', note || null, null, meta);
     run('UPDATE jobs SET address_shared = 1 WHERE id = ?', job.id);
@@ -204,10 +226,10 @@ router.post('/:id/proposta', (req, res) => {
   const job = loadJob(req, res);
   if (!job) return;
   if (!job.isProvider || job.status !== 'negociacao') return done(req, res, job, 'danger', 'Só é possível enviar proposta durante a negociação.');
-  const scope = String(req.body.scope || '').trim().slice(0, 2000);
+  const scope = h.str(req.body.scope, 2000).trim();
   const priceCents = h.parseMoney(req.body.price);
-  const deadline = String(req.body.deadline || '').trim().slice(0, 120);
-  if (scope.length < 10 || !priceCents) return done(req, res, job, 'danger', 'Informe o escopo (mín. 10 caracteres) e um valor válido.');
+  const deadline = h.str(req.body.deadline, 120).trim();
+  if (scope.length < 10 || !priceCents) return done(req, res, job, 'danger', `Informe o escopo (mín. 10 caracteres) e um valor válido (até ${h.money(h.MAX_MONEY_CENTS)}).`);
   tx(() => {
     // propostas pendentes anteriores ficam substituídas
     for (const m of all(`SELECT id, meta FROM messages WHERE job_id = ? AND type = 'proposal'`, job.id)) {
@@ -265,7 +287,7 @@ router.post('/:id/concluir', h.uploadChatMedia.single('photo'), (req, res) => {
     removeUploaded(req.file);
     return done(req, res, job, 'danger', 'Envie uma foto do resultado para marcar o serviço como concluído.');
   }
-  const note = String(req.body.note || '').trim().slice(0, 1000);
+  const note = h.str(req.body.note, 1000).trim();
   tx(() => {
     run(`UPDATE jobs SET status = 'aguardando_confirmacao', completion_photo = ?, completion_note = ?,
          completion_requested_at = datetime('now') WHERE id = ?`, req.file.filename, note || null, job.id);
@@ -295,7 +317,7 @@ router.post('/:id/ajustes', (req, res) => {
   const job = loadJob(req, res);
   if (!job) return;
   if (!job.isClient || job.status !== 'aguardando_confirmacao') return done(req, res, job, 'danger', 'Ação não permitida.');
-  const reason = String(req.body.reason || '').trim().slice(0, 1000);
+  const reason = h.str(req.body.reason, 1000).trim();
   if (reason.length < 5) return done(req, res, job, 'danger', 'Explique o que precisa ser ajustado.');
   tx(() => {
     run(`UPDATE jobs SET status = 'em_andamento', completion_requested_at = NULL WHERE id = ?`, job.id);
@@ -326,7 +348,7 @@ router.post('/:id/avaliar', (req, res) => {
   if (one('SELECT 1 FROM reviews WHERE job_id = ?', job.id)) return done(req, res, job, 'danger', 'Este serviço já foi avaliado.');
   const rating = Number(req.body.rating);
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) return done(req, res, job, 'danger', 'Escolha uma nota de 1 a 5 estrelas.');
-  const comment = String(req.body.comment || '').trim().slice(0, 1500);
+  const comment = h.str(req.body.comment, 1500).trim();
   run('INSERT INTO reviews (job_id, client_id, provider_id, rating, comment) VALUES (?,?,?,?,?)',
     job.id, req.user.id, job.provider_id, rating, comment || null);
   notify(job.provider_id, `Você recebeu uma avaliação de ${rating} estrela${rating > 1 ? 's' : ''} de ${req.user.name}!`, `/prestador/${job.provider_id}#avaliacoes`, job.id);

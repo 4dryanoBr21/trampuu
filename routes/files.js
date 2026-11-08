@@ -9,6 +9,8 @@ router.use(requireAuth);
 function send(res, filename) {
   if (!filename || filename.includes('/') || filename.includes('..')) return res.sendStatus(404);
   res.set('Cache-Control', 'private, max-age=3600');
+  // imagens/vídeos enviados por usuários nunca executam nada; PDFs ficam fora do sandbox (o leitor de PDF do navegador não abre nele)
+  if (!filename.endsWith('.pdf')) res.set('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
   res.sendFile(path.join(PRIVATE_DIR, filename), err => { if (err && !res.headersSent) res.sendStatus(404); });
 }
 

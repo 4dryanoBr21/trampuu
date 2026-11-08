@@ -45,7 +45,7 @@
             <td><a href="/admin/usuarios/<%= u.id %>"><%= u.name %></a></td><td><%= u.role %></td><td><%= u.email %></td>
             <td><% const fs_ = { aprovado: ['success','Paga'], em_analise: ['warning','Em análise'], rejeitado: ['danger','Recusada'] }[u.fee_status] || ['secondary','Pendente']; %>
               <span class="badge text-bg-<%= fs_[0] %>"><%= fs_[1] %></span>
-              <% if (u.fee_status !== 'aprovado') { %><form method="post" action="/admin/usuarios/<%= u.id %>/isentar" class="d-inline" onsubmit="return confirm('Isentar <%= u.name %> da taxa?')"><button class="btn btn-link btn-sm p-0 ms-1">isentar</button></form><% } %></td>
+              <% if (u.fee_status !== 'aprovado') { %><form method="post" action="/admin/usuarios/<%= u.id %>/isentar" class="d-inline" data-confirm="Isentar <%= u.name %> da taxa?"><button class="btn btn-link btn-sm p-0 ms-1">isentar</button></form><% } %></td>
             <td><span class="badge text-bg-<%= h.VERIFICATION[u.verification_status].color %>"><%= h.VERIFICATION[u.verification_status].label %></span></td>
             <td class="small"><%= h.dateBR(u.created_at, false) %></td>
           </tr>

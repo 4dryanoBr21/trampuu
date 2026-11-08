@@ -25,7 +25,8 @@ if (existing && !reset) {
   process.exit(1);
 }
 if (existing) {
-  run(`UPDATE users SET password_hash = ?, role = 'admin' WHERE id = ?`, hash, existing.id);
+  // password_changed_at encerra as sessões abertas com a senha antiga
+  run(`UPDATE users SET password_hash = ?, password_changed_at = ?, role = 'admin' WHERE id = ? AND deleted_at IS NULL`, hash, Date.now(), existing.id);
 } else {
   run(`INSERT INTO users (role, name, email, password_hash, verification_status, verified_at)
        VALUES ('admin', ?, ?, ?, 'aprovado', datetime('now'))`, name, normalized, hash);

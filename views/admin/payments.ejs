@@ -37,7 +37,7 @@
             <p class="small text-body-secondary mb-2"><i class="bi bi-bank"></i> Confira no extrato da conta se o PIX de <strong><%= h.money(p.amount_cents) %></strong> foi recebido.</p>
             <input name="note" class="form-control form-control-sm mb-2" placeholder="Motivo (em caso de recusa)">
             <div class="d-flex gap-2">
-              <button name="decision" value="aprovar" class="btn btn-success btn-sm flex-grow-1" onclick="return confirm('Confirmar que o PIX foi recebido e liberar o acesso?')"><i class="bi bi-check-lg"></i> Confirmar recebimento</button>
+              <button name="decision" value="aprovar" class="btn btn-success btn-sm flex-grow-1" data-confirm="Confirmar que o PIX foi recebido e liberar o acesso?"><i class="bi bi-check-lg"></i> Confirmar recebimento</button>
               <button name="decision" value="rejeitar" class="btn btn-outline-danger btn-sm">Recusar</button>
             </div>
           </form>
@@ -54,7 +54,7 @@
         <tbody>
           <% unpaid.forEach(u => { %>
             <tr><td><%= u.name %></td><td><%= u.role %></td><td><%= u.email %></td><td class="small"><%= h.dateBR(u.created_at, false) %></td>
-              <td class="text-end"><form method="post" action="/admin/usuarios/<%= u.id %>/isentar" onsubmit="return confirm('Liberar <%= u.name %> sem cobrar a taxa?')"><button class="btn btn-sm btn-outline-secondary">Isentar</button></form></td></tr>
+              <td class="text-end"><form method="post" action="/admin/usuarios/<%= u.id %>/isentar" data-confirm="Liberar <%= u.name %> sem cobrar a taxa?"><button class="btn btn-sm btn-outline-secondary">Isentar</button></form></td></tr>
           <% }) %>
         </tbody>
       </table></div>

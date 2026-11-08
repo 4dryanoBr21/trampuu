@@ -15,7 +15,7 @@
         </div>
       </div>
       <div class="row g-3">
-        <div class="col-md-6"><label class="form-label">Nome completo</label><input name="name" class="form-control" value="<%= user.name %>" required></div>
+        <div class="col-md-6"><label class="form-label">Nome completo</label><% const nameLocked = ['em_analise', 'aprovado'].includes(user.verification_status); %><input name="name" class="form-control" value="<%= user.name %>" maxlength="120" required <%= nameLocked ? 'readonly' : '' %>><% if (nameLocked) { %><div class="form-text">Após a verificação, o nome só pode ser alterado pelo suporte.</div><% } %></div>
         <div class="col-md-6"><label class="form-label">E-mail</label><input class="form-control" value="<%= user.email %>" disabled></div>
         <div class="col-md-6"><label class="form-label">Telefone (WhatsApp)</label><input name="phone" class="form-control" data-mask="phone" value="<%= user.phone || '' %>" placeholder="(11) 91234-5678" required></div>
         <% if (isPro) { %>

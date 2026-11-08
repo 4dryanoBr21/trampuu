@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { DatabaseSync } = require('node:sqlite');
 
-// DATA_DIR permite apontar para um disco persistente (ex.: /var/data no Render)
+// DATA_DIR permite trocar a pasta do banco (ex.: testes usam uma pasta temporária)
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -227,6 +227,20 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires);
+`);
+
+// ---------- Integridade ----------
+// CPF único entre contas ativas (a checagem na aplicação sozinha não impede corridas entre requisições)
+try {
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_cpf ON users(cpf) WHERE cpf IS NOT NULL');
+} catch (e) {
+  console.warn('[aviso] Não foi possível criar o índice único de CPF (há CPFs duplicados no banco):', e.message);
+}
+// Uma avaliação por chamado já é garantida por UNIQUE(job_id); índices para consultas frequentes:
+db.exec(`
+CREATE INDEX IF NOT EXISTS idx_jobs_client ON jobs(client_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_provider ON jobs(provider_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_reviews_provider ON reviews(provider_id);
 `);
 
 module.exports = { DATA_DIR, audit, getSetting, setSetting, hasPaidFee, db, one, all, run, tx, notify, providerStats, providerCategories, providerNeighborhoods };

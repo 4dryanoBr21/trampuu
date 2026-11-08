@@ -4,14 +4,14 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const { one, all, run, tx, notify, setSetting, audit, providerCategories, providerNeighborhoods } = require('../db');
-const { requireRole, flash, money, parseMoney, onlyDigits, isValidCPF, PUBLIC_DIR, uploadPublicImage } = require('../lib/helpers');
+const { requireRole, flash, money, parseMoney, onlyDigits, isValidCPF, PUBLIC_DIR, uploadPublicImage, str, backUrl, validCategoryIds } = require('../lib/helpers');
 const { deletionBlockers, deleteAccount } = require('../lib/account-deletion');
 const pix = require('../lib/pix');
 
 router.use(requireRole('admin'));
 
 router.get('/', (req, res) => {
-  const pending = all(`SELECT * FROM users WHERE verification_status = 'em_analise' ORDER BY created_at`);
+  const pending = all(`SELECT * FROM users WHERE verification_status = 'em_analise' AND deleted_at IS NULL ORDER BY created_at`);
   const counts = one(`SELECT
       (SELECT COUNT(*) FROM users WHERE role = 'cliente' AND deleted_at IS NULL) AS clientes,
       (SELECT COUNT(*) FROM users WHERE role = 'prestador' AND deleted_at IS NULL) AS prestadores,
@@ -27,13 +27,13 @@ router.get('/', (req, res) => {
 });
 
 router.get('/verificacao/:id', (req, res) => {
-  const u = one(`SELECT * FROM users WHERE id = ? AND role <> 'admin'`, req.params.id);
+  const u = one(`SELECT * FROM users WHERE id = ? AND role <> 'admin' AND deleted_at IS NULL`, req.params.id);
   if (!u) return res.redirect('/admin');
   res.render('admin/verify', { title: 'Analisar documentos', target: u });
 });
 
 router.post('/verificacao/:id', (req, res) => {
-  const u = one(`SELECT * FROM users WHERE id = ? AND verification_status = 'em_analise'`, req.params.id);
+  const u = one(`SELECT * FROM users WHERE id = ? AND verification_status = 'em_analise' AND deleted_at IS NULL`, req.params.id);
   if (!u) return res.redirect('/admin');
   if (req.body.decision === 'aprovar') {
     run(`UPDATE users SET verification_status = 'aprovado', verified_at = datetime('now'), verification_note = NULL WHERE id = ?`, u.id);
@@ -43,7 +43,7 @@ router.post('/verificacao/:id', (req, res) => {
       : 'Seus documentos foram aprovados! Você já pode contatar profissionais.', '/conta/painel');
     flash(req, 'success', `${u.name} aprovado(a).`);
   } else {
-    const note = String(req.body.note || '').trim() || 'Documentos ilegíveis ou inconsistentes.';
+    const note = str(req.body.note, 300).trim() || 'Documentos ilegíveis ou inconsistentes.';
     run(`UPDATE users SET verification_status = 'rejeitado', verification_note = ? WHERE id = ?`, note, u.id);
     audit(req.user.id, u.id, 'recusou os documentos', note);
     notify(u.id, `Sua verificação foi recusada: ${note} Envie novamente.`, '/conta/verificacao');
@@ -63,7 +63,7 @@ router.get('/pix', async (req, res, next) => {
 
 router.post('/pix', async (req, res, next) => {
   try {
-    const { key_type = '', key = '', name = '', city = '', fee = '' } = req.body;
+    const [key_type, key, name, city, fee] = ['key_type', 'key', 'name', 'city', 'fee'].map(k => str(req.body[k], 200));
     const errors = [];
     if (!pix.KEY_TYPES[key_type]) errors.push('Selecione o tipo da chave.');
     const normalized = pix.normalizeKey(key_type, key);
@@ -100,7 +100,7 @@ router.get('/pagamentos', (req, res) => {
 });
 
 router.post('/pagamentos/:id', (req, res) => {
-  const p = one(`SELECT p.*, u.name, u.role FROM payments p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.status = 'em_analise'`, req.params.id);
+  const p = one(`SELECT p.*, u.name, u.role FROM payments p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.status = 'em_analise' AND u.deleted_at IS NULL`, req.params.id);
   if (!p) return res.redirect('/admin/pagamentos');
   if (req.body.decision === 'aprovar') {
     run(`UPDATE payments SET status = 'aprovado', reviewed_at = datetime('now'), reviewed_by = ?, admin_note = NULL WHERE id = ?`, req.user.id, p.id);
@@ -108,7 +108,7 @@ router.post('/pagamentos/:id', (req, res) => {
     notify(p.user_id, 'Pagamento da taxa confirmado! Seu acesso está liberado. Complete seu perfil para começar.', '/conta/perfil');
     flash(req, 'success', `Pagamento de ${p.name} confirmado. Acesso liberado.`);
   } else {
-    const note = String(req.body.note || '').trim().slice(0, 300) || 'Não localizamos o pagamento na conta.';
+    const note = str(req.body.note, 300).trim() || 'Não localizamos o pagamento na conta.';
     run(`UPDATE payments SET status = 'rejeitado', reviewed_at = datetime('now'), reviewed_by = ?, admin_note = ? WHERE id = ?`, req.user.id, note, p.id);
     audit(req.user.id, p.user_id, 'recusou o pagamento da taxa', note);
     notify(p.user_id, `Pagamento da taxa não confirmado: ${note} Envie o comprovante novamente.`, '/conta/pagamento');
@@ -122,7 +122,7 @@ router.post('/usuarios/:id/isentar', (req, res) => {
   const u = one(`SELECT id, name FROM users WHERE id = ? AND role <> 'admin' AND deleted_at IS NULL`, req.params.id);
   if (!u) return res.redirect('/admin/pagamentos');
   const existing = one('SELECT id, status FROM payments WHERE user_id = ?', u.id);
-  if (existing?.status === 'aprovado') return res.redirect(req.get('Referrer') || '/admin/pagamentos');
+  if (existing?.status === 'aprovado') return res.redirect(backUrl(req, '/admin/pagamentos'));
   if (existing) {
     run(`UPDATE payments SET status = 'aprovado', exempt = 1, amount_cents = 0, admin_note = 'Isento pelo administrador',
          reviewed_at = datetime('now'), reviewed_by = ? WHERE id = ?`, req.user.id, existing.id);
@@ -133,7 +133,7 @@ router.post('/usuarios/:id/isentar', (req, res) => {
   audit(req.user.id, u.id, 'isentou da taxa');
   notify(u.id, 'Sua conta foi isenta da taxa de inscrição. Acesso liberado!', '/conta/perfil');
   flash(req, 'success', `${u.name} isento(a) da taxa.`);
-  res.redirect(req.get('Referrer') || '/admin/pagamentos');
+  res.redirect(backUrl(req, '/admin/pagamentos'));
 });
 
 // ---------- Gerenciamento de usuários (suporte) ----------
@@ -142,7 +142,7 @@ const EDITABLE = ['name', 'email', 'phone', 'bio', 'years_experience', 'cep', 's
   'neighborhood', 'city', 'state', 'cpf', 'verification_status', 'verification_note'];
 
 router.get('/usuarios', (req, res) => {
-  const q = String(req.query.q || '').trim();
+  const q = str(req.query.q, 200).trim();
   const role = ['cliente', 'prestador', 'admin'].includes(req.query.tipo) ? req.query.tipo : '';
   const where = ['deleted_at IS NULL'];
   const params = [];
@@ -192,22 +192,24 @@ router.post('/usuarios/:id', uploadPublicImage.single('avatar'), (req, res) => {
   const target = loadTarget(req, res);
   if (!target) return req.file && fs.rm(req.file.path, { force: true }, () => {});
   const b = req.body;
+  const t = (k, max) => str(b[k], max).trim();
+  const years = Number(t('years_experience', 4));
   const v = {
-    name: String(b.name || '').trim(),
-    email: String(b.email || '').trim().toLowerCase(),
-    phone: onlyDigits(b.phone) || null,
-    bio: String(b.bio || '').trim() || null,
-    years_experience: Number(b.years_experience) || null,
-    cep: onlyDigits(b.cep) || null,
-    street: String(b.street || '').trim() || null,
-    number: String(b.number || '').trim() || null,
-    complement: String(b.complement || '').trim() || null,
-    neighborhood: String(b.neighborhood || '').trim() || null,
-    city: String(b.city || '').trim() || null,
-    state: b.state || null,
-    cpf: onlyDigits(b.cpf) || null,
-    verification_status: b.verification_status,
-    verification_note: String(b.verification_note || '').trim() || null,
+    name: t('name', 120),
+    email: t('email', 254).toLowerCase(),
+    phone: onlyDigits(t('phone', 30)) || null,
+    bio: t('bio', 2000) || null,
+    years_experience: Number.isInteger(years) && years > 0 && years <= 70 ? years : null,
+    cep: onlyDigits(t('cep', 12)) || null,
+    street: t('street', 150) || null,
+    number: t('number', 20) || null,
+    complement: t('complement', 100) || null,
+    neighborhood: t('neighborhood', 100) || null,
+    city: t('city', 100) || null,
+    state: t('state', 2) || null,
+    cpf: onlyDigits(t('cpf', 30)) || null,
+    verification_status: t('verification_status', 20),
+    verification_note: t('verification_note', 300) || null,
   };
   const errors = [];
   if (v.name.length < 3) errors.push('Nome inválido.');
@@ -222,8 +224,8 @@ router.post('/usuarios/:id', uploadPublicImage.single('avatar'), (req, res) => {
 
   let categoryIds = [], hoods = [];
   if (target.role === 'prestador') {
-    categoryIds = [].concat(b.categories || []).map(Number).filter(Boolean);
-    hoods = [...new Set(String(b.neighborhoods || '').split(/[,;\n]/).map(x => x.trim()).filter(Boolean))].slice(0, 30);
+    categoryIds = validCategoryIds(b.categories);
+    hoods = [...new Set(str(b.neighborhoods, 5000).split(/[,;\n]/).map(x => x.trim().slice(0, 80)).filter(Boolean))].slice(0, 30);
   }
   if (errors.length) {
     if (req.file) fs.rm(req.file.path, { force: true }, () => {});
@@ -280,12 +282,12 @@ router.post('/usuarios/:id/excluir', (req, res, next) => {
   if (!target) return;
   const back = msg => { flash(req, 'danger', msg); res.redirect(`/admin/usuarios/${target.id}#excluir`); };
   if (target.id === req.user.id) return back('Para excluir sua própria conta, use Meu perfil → Excluir conta.');
-  if (!bcrypt.compareSync(String(req.body.admin_password || ''), req.user.password_hash)) return back('Sua senha de administrador está incorreta.');
-  if (String(req.body.confirm || '').trim().toLowerCase() !== target.email) return back('Digite o e-mail do usuário exatamente para confirmar.');
+  if (!bcrypt.compareSync(str(req.body.admin_password, 1000), req.user.password_hash)) return back('Sua senha de administrador está incorreta.');
+  if (str(req.body.confirm, 254).trim().toLowerCase() !== target.email) return back('Digite o e-mail do usuário exatamente para confirmar.');
   const blockers = deletionBlockers(target);
   const force = req.body.force === '1';
   if (blockers.length && (target.role === 'admin' || !force)) return back('Há pendências: marque a opção para encerrar os chamados em andamento.');
-  const reason = String(req.body.reason || '').trim().slice(0, 300) || null;
+  const reason = str(req.body.reason, 300).trim() || null;
   try {
     deleteAccount(target.id, { force });
     audit(req.user.id, target.id, 'excluiu a conta', [force && blockers.length ? 'chamados em andamento encerrados' : null, reason].filter(Boolean).join(' · ') || null);
