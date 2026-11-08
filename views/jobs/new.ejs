@@ -1,0 +1,35 @@
+<%- include('../partials/header') %>
+<div class="container py-4" style="max-width:760px">
+  <a href="/prestador/<%= provider.id %>" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Voltar ao perfil</a>
+  <div class="d-flex align-items-center gap-3 my-3">
+    <%- include('../partials/avatar', { person: provider, size: 56 }) %>
+    <div><h1 class="h4 fw-bold mb-0">Solicitar orçamento</h1><span class="text-body-secondary small">para <%= provider.name %> <i class="bi bi-patch-check-fill text-primary"></i></span></div>
+  </div>
+  <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
+  <form method="post" action="/chamados/novo" enctype="multipart/form-data" class="card shadow-sm"><div class="card-body">
+    <input type="hidden" name="provider_id" value="<%= provider.id %>">
+    <div class="mb-3">
+      <label class="form-label fw-semibold">Categoria</label>
+      <select name="category_id" class="form-select" required>
+        <% categories.forEach(c => { %><option value="<%= c.id %>" <%= Number(values.category_id) === c.id ? 'selected' : '' %>><%= c.name %></option><% }) %>
+      </select>
+    </div>
+    <div class="mb-3">
+      <label class="form-label fw-semibold">O que você precisa?</label>
+      <input name="title" class="form-control" maxlength="120" value="<%= values.title || '' %>" placeholder="Ex: Vazamento embaixo da pia da cozinha" required>
+    </div>
+    <div class="mb-3">
+      <label class="form-label fw-semibold">Descreva o problema</label>
+      <textarea name="description" class="form-control" rows="5" maxlength="3000" placeholder="Quando começou, tamanho do local, materiais que você já tem, melhores dias/horários…" required><%= values.description || '' %></textarea>
+    </div>
+    <div class="mb-3">
+      <label class="form-label fw-semibold">Fotos ou vídeos do problema <span class="text-body-secondary fw-normal">(até 6)</span></label>
+      <input type="file" name="media" class="form-control" accept="image/*,video/*" multiple>
+    </div>
+    <div class="alert alert-light border small">
+      <i class="bi bi-shield-lock text-success"></i> O profissional verá apenas seu <strong>bairro (<%= user.neighborhood %>)</strong>. O endereço exato só é enviado quando você clicar em “Compartilhar localização” no chat.
+    </div>
+    <button class="btn btn-primary btn-lg w-100"><i class="bi bi-send"></i> Enviar e abrir chat</button>
+  </div></form>
+</div>
+<%- include('../partials/footer') %>

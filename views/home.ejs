@@ -1,0 +1,119 @@
+<%- include('partials/header') %>
+<section class="hero py-5">
+  <div class="container py-lg-4">
+    <div class="row align-items-center g-5">
+      <div class="col-lg-7">
+        <span class="badge rounded-pill text-bg-light border mb-3"><i class="bi bi-shield-check text-success"></i> Todos os profissionais passam por verificação de identidade</span>
+        <h1 class="display-5 fw-bold mb-3">O profissional certo para sua casa, <span class="text-primary">com segurança</span>.</h1>
+        <p class="lead text-body-secondary mb-4">Pedreiros, eletricistas, encanadores, diaristas e mais — com documentos verificados, portfólio de antes e depois e avaliações de clientes reais.</p>
+        <form action="/buscar" class="search-box card shadow-sm p-2">
+          <div class="row g-2">
+            <div class="col-md-5">
+              <div class="input-group"><span class="input-group-text bg-transparent border-0"><i class="bi bi-search"></i></span>
+                <input name="q" class="form-control border-0" placeholder="Do que você precisa? Ex: encanador"></div>
+            </div>
+            <div class="col-md-4">
+              <div class="input-group"><span class="input-group-text bg-transparent border-0"><i class="bi bi-geo-alt"></i></span>
+                <input name="bairro" class="form-control border-0" placeholder="Seu bairro"></div>
+            </div>
+            <div class="col-md-3 d-grid"><button class="btn btn-primary">Buscar</button></div>
+          </div>
+        </form>
+      </div>
+      <div class="col-lg-5 d-none d-lg-block">
+        <div class="hero-card card shadow border-0 p-4">
+          <div class="d-flex align-items-center gap-3 mb-3">
+            <span class="icon-circle bg-success-subtle text-success"><i class="bi bi-person-badge"></i></span>
+            <div><strong>Identidade verificada</strong><div class="small text-body-secondary">CPF, antecedentes e selfie</div></div>
+          </div>
+          <div class="d-flex align-items-center gap-3 mb-3">
+            <span class="icon-circle bg-primary-subtle text-primary"><i class="bi bi-chat-dots"></i></span>
+            <div><strong>Chat seguro e registrado</strong><div class="small text-body-secondary">Negocie escopo e valor pela plataforma</div></div>
+          </div>
+          <div class="d-flex align-items-center gap-3">
+            <span class="icon-circle bg-warning-subtle text-warning-emphasis"><i class="bi bi-star-fill"></i></span>
+            <div><strong>Avaliações reais</strong><div class="small text-body-secondary">Só quem contratou pode avaliar</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="container py-5">
+  <div class="d-flex justify-content-between align-items-end mb-3">
+    <h2 class="h4 fw-bold mb-0">Categorias</h2>
+    <a href="/buscar" class="small">Ver todos os profissionais <i class="bi bi-arrow-right"></i></a>
+  </div>
+  <div class="row row-cols-2 row-cols-md-3 row-cols-lg-5 g-3">
+    <% categories.forEach(c => { %>
+      <div class="col">
+        <a href="/buscar?categoria=<%= c.slug %>" class="card category-card h-100 text-decoration-none text-body text-center p-3">
+          <i class="bi <%= c.icon %> fs-2 text-primary"></i>
+          <div class="fw-semibold mt-2"><%= c.name %></div>
+          <div class="small text-body-secondary"><%= c.providers %> profissiona<%= c.providers === 1 ? 'l' : 'is' %></div>
+        </a>
+      </div>
+    <% }) %>
+  </div>
+</section>
+
+<section class="bg-body-tertiary py-5">
+  <div class="container">
+    <h2 class="h4 fw-bold mb-3">Profissionais mais bem avaliados</h2>
+    <% if (!featured.length) { %>
+      <p class="text-body-secondary">Ainda não há profissionais verificados.</p>
+    <% } %>
+    <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3">
+      <% featured.forEach(p => { %><div class="col"><%- include('partials/provider-card', { p }) %></div><% }) %>
+    </div>
+  </div>
+</section>
+
+<section class="container py-5">
+  <h2 class="h4 fw-bold mb-4 text-center">Como funciona</h2>
+  <div class="row g-4 text-center">
+    <% [['bi-search','Busque','Pesquise por categoria ou bairro e compare perfis.'],
+        ['bi-images','Analise','Veja o portfólio de antes e depois e as avaliações.'],
+        ['bi-chat-square-dots','Negocie','Converse pelo chat, envie fotos e combine o valor.'],
+        ['bi-patch-check','Confirme e avalie','Inspecione o serviço, confirme e deixe sua nota.']].forEach((s, i) => { %>
+      <div class="col-6 col-lg-3">
+        <span class="step-number"><%= i + 1 %></span>
+        <i class="bi <%= s[0] %> fs-1 text-primary d-block my-2"></i>
+        <h3 class="h6 fw-bold"><%= s[1] %></h3>
+        <p class="small text-body-secondary"><%= s[2] %></p>
+      </div>
+    <% }) %>
+  </div>
+</section>
+
+<% if (latestReviews.length) { %>
+<section class="container pb-5">
+  <h2 class="h4 fw-bold mb-3">O que os clientes dizem</h2>
+  <div class="row g-3">
+    <% latestReviews.forEach(r => { %>
+      <div class="col-md-4">
+        <div class="card h-100 border-0 shadow-sm"><div class="card-body">
+          <%- include('partials/stars', { value: r.rating }) %>
+          <p class="mt-2 mb-3">“<%= r.comment %>”</p>
+          <div class="small text-body-secondary"><strong class="text-body"><%= r.client_name.split(' ')[0] %></strong> sobre
+            <a href="/prestador/<%= r.provider_id %>"><%= r.provider_name %></a></div>
+        </div></div>
+      </div>
+    <% }) %>
+  </div>
+</section>
+<% } %>
+
+<section class="container pb-5">
+  <div class="cta card border-0 text-white p-4 p-lg-5">
+    <div class="row align-items-center g-3">
+      <div class="col-lg-8">
+        <h2 class="h3 fw-bold">É profissional? Receba chamados na sua região.</h2>
+        <p class="mb-0 opacity-75">Crie seu perfil, mostre seu portfólio e acumule reputação com cada serviço bem feito.</p>
+      </div>
+      <div class="col-lg-4 text-lg-end"><a href="/cadastro?tipo=prestador" class="btn btn-light btn-lg fw-semibold">Quero me cadastrar</a></div>
+    </div>
+  </div>
+</section>
+<%- include('partials/footer') %>

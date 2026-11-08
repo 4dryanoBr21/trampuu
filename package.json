@@ -1,0 +1,27 @@
+{
+  "name": "trampuu",
+  "version": "1.0.0",
+  "description": "Marketplace seguro que conecta clientes a prestadores de serviços domésticos",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --watch --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "share": "NGROK=1 node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@ngrok/ngrok": "^1.7.0",
+    "bcryptjs": "^3.0.3",
+    "bootstrap": "^5.3.8",
+    "bootstrap-icons": "^1.13.2",
+    "ejs": "^7.0.2",
+    "express": "^4.22.3",
+    "express-session": "^1.19.0",
+    "multer": "^2.5.0",
+    "qrcode": "^1.5.4"
+  }
+}

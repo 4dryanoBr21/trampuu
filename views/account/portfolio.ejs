@@ -1,0 +1,34 @@
+<%- include('../partials/header') %>
+<div class="container py-4" style="max-width:960px">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 fw-bold mb-0">Meu portfólio</h1>
+    <a href="/prestador/<%= user.id %>#portfolio" class="btn btn-outline-primary btn-sm"><i class="bi bi-eye"></i> Ver como cliente</a>
+  </div>
+  <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
+  <form method="post" action="/conta/portfolio" enctype="multipart/form-data" class="card shadow-sm mb-4"><div class="card-body">
+    <h2 class="h6 fw-bold mb-3">Adicionar trabalho</h2>
+    <div class="row g-3">
+      <div class="col-md-6"><label class="form-label">Título</label><input name="title" class="form-control" maxlength="120" placeholder="Ex: Troca de piso da cozinha" required></div>
+      <div class="col-md-6"><label class="form-label">Descrição</label><input name="description" class="form-control" maxlength="500" placeholder="O que foi feito, materiais, prazo…"></div>
+      <div class="col-md-6"><label class="form-label">Foto do antes <span class="text-body-secondary">(opcional)</span></label><input type="file" name="before_image" accept="image/*" class="form-control"></div>
+      <div class="col-md-6"><label class="form-label">Foto do depois</label><input type="file" name="after_image" accept="image/*" class="form-control" required></div>
+    </div>
+    <button class="btn btn-primary mt-3"><i class="bi bi-plus-lg"></i> Publicar</button>
+  </div></form>
+  <div class="row g-3">
+    <% if (!items.length) { %><p class="text-body-secondary">Clientes confiam mais em quem mostra o trabalho. Publique seus primeiros antes/depois!</p><% } %>
+    <% items.forEach(item => { %>
+      <div class="col-md-6"><div class="card shadow-sm h-100">
+        <div class="row g-0">
+          <% if (item.before_image) { %><div class="col-6 position-relative"><img src="/uploads/<%= item.before_image %>" class="w-100 ba-img rounded-top-start" alt="Antes"><span class="ba-tag bg-dark">Antes</span></div><% } %>
+          <div class="<%= item.before_image ? 'col-6' : 'col-12' %> position-relative"><img src="/uploads/<%= item.after_image %>" class="w-100 ba-img" alt="Depois"><span class="ba-tag bg-success">Depois</span></div>
+        </div>
+        <div class="card-body d-flex justify-content-between align-items-start gap-2">
+          <div><h3 class="h6 fw-bold mb-1"><%= item.title %></h3><p class="small text-body-secondary mb-0"><%= item.description %></p></div>
+          <form method="post" action="/conta/portfolio/<%= item.id %>/excluir" onsubmit="return confirm('Remover este item?')"><button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button></form>
+        </div>
+      </div></div>
+    <% }) %>
+  </div>
+</div>
+<%- include('../partials/footer') %>

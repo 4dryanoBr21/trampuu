@@ -1,0 +1,6 @@
+<% const sz = typeof size !== 'undefined' ? size : 40; %>
+<% if (person.avatar) { %>
+  <img src="/uploads/<%= person.avatar %>" alt="<%= person.name %>" class="avatar" style="width:<%= sz %>px;height:<%= sz %>px">
+<% } else { %>
+  <span class="avatar avatar-initials" style="width:<%= sz %>px;height:<%= sz %>px;font-size:<%= Math.round(sz * .4) %>px"><%= h.initials(person.name) %></span>
+<% } %>

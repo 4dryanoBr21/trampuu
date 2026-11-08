@@ -1,0 +1,157 @@
+<%- include('../partials/header') %>
+<% const v = values; const isPro = target.role === 'prestador'; const isSelf = target.id === user.id;
+   const feeMap = { aprovado: ['success','Paga'], em_analise: ['warning','Em análise'], rejeitado: ['danger','Recusada'] }; %>
+<div class="container py-4">
+  <a href="/admin/usuarios" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Usuários</a>
+  <div class="d-flex flex-wrap align-items-center gap-3 mt-2 mb-4">
+    <%- include('../partials/avatar', { person: target, size: 64 }) %>
+    <div class="flex-grow-1">
+      <h1 class="h3 fw-bold mb-0"><%= target.name %> <span class="badge text-bg-light border fs-6 align-middle"><%= target.role %></span></h1>
+      <div class="small text-body-secondary">#<%= target.id %> · <%= target.email %> · cadastrado em <%= h.dateBR(target.created_at, false) %></div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <% if (isPro) { %><a href="/prestador/<%= target.id %>" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="bi bi-eye"></i> Perfil público</a><% } %>
+      <% if (target.doc_cpf) { %><a href="/admin/verificacao/<%= target.id %>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-file-earmark-person"></i> Documentos</a><% } %>
+    </div>
+  </div>
+
+  <% if (tempPassword) { %>
+    <div class="alert alert-warning" id="senha">
+      <strong><i class="bi bi-key"></i> Senha temporária gerada:</strong>
+      <div class="input-group my-2" style="max-width:420px">
+        <input id="temp-pass" class="form-control font-monospace" value="<%= tempPassword %>" readonly>
+        <button class="btn btn-dark" type="button" data-copy="#temp-pass"><i class="bi bi-clipboard"></i> Copiar</button>
+      </div>
+      <div class="small">Ela não será exibida de novo. Envie ao usuário por um canal seguro e peça que ele a troque em <em>Alterar senha</em> após entrar. As sessões abertas dele foram encerradas.</div>
+    </div>
+  <% } %>
+  <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <form method="post" action="/admin/usuarios/<%= target.id %>" enctype="multipart/form-data" class="card shadow-sm"><div class="card-body">
+        <h2 class="h6 fw-bold mb-3"><i class="bi bi-pencil-square"></i> Editar dados</h2>
+        <div class="row g-3">
+          <div class="col-md-6"><label class="form-label">Nome</label><input name="name" class="form-control" value="<%= v.name %>" required></div>
+          <div class="col-md-6"><label class="form-label">E-mail (login)</label><input type="email" name="email" class="form-control" value="<%= v.email %>" required></div>
+          <div class="col-md-4"><label class="form-label">Telefone</label><input name="phone" class="form-control" data-mask="phone" value="<%= v.phone || '' %>"></div>
+          <div class="col-md-4"><label class="form-label">CPF</label><input name="cpf" class="form-control" data-mask="cpf" value="<%= v.cpf || '' %>"></div>
+          <div class="col-md-4"><label class="form-label">Foto</label><input type="file" name="avatar" accept="image/*" class="form-control form-control-sm">
+            <% if (target.avatar) { %><div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="remove_avatar" value="1" id="rm-av"><label class="form-check-label small" for="rm-av">Remover foto atual</label></div><% } %>
+          </div>
+          <% if (isPro) { %>
+            <div class="col-md-3"><label class="form-label">Anos de exp.</label><input type="number" min="0" max="70" name="years_experience" class="form-control" value="<%= v.years_experience || '' %>"></div>
+            <div class="col-md-9"><label class="form-label">Sobre</label><textarea name="bio" class="form-control" rows="2"><%= v.bio || '' %></textarea></div>
+          <% } %>
+        </div>
+
+        <h3 class="h6 fw-bold mt-4 mb-2">Endereço</h3>
+        <div class="row g-3">
+          <div class="col-md-3"><label class="form-label small">CEP</label><input name="cep" class="form-control" data-mask="cep" data-cep value="<%= v.cep || '' %>"></div>
+          <div class="col-md-7"><label class="form-label small">Rua</label><input name="street" class="form-control" value="<%= v.street || '' %>"></div>
+          <div class="col-md-2"><label class="form-label small">Nº</label><input name="number" class="form-control" value="<%= v.number || '' %>"></div>
+          <div class="col-md-4"><label class="form-label small">Complemento</label><input name="complement" class="form-control" value="<%= v.complement || '' %>"></div>
+          <div class="col-md-4"><label class="form-label small">Bairro</label><input name="neighborhood" class="form-control" value="<%= v.neighborhood || '' %>"></div>
+          <div class="col-md-3"><label class="form-label small">Cidade</label><input name="city" class="form-control" value="<%= v.city || '' %>"></div>
+          <div class="col-md-1"><label class="form-label small">UF</label><select name="state" class="form-select px-1"><option value=""></option><% UFS.forEach(uf => { %><option <%= v.state === uf ? 'selected' : '' %>><%= uf %></option><% }) %></select></div>
+        </div>
+
+        <% if (isPro) { %>
+          <h3 class="h6 fw-bold mt-4 mb-2">Áreas de atuação</h3>
+          <div class="row row-cols-2 row-cols-md-3 g-2">
+            <% allCategories.forEach(c => { %>
+              <div class="col"><input type="checkbox" class="btn-check" name="categories" value="<%= c.id %>" id="cat-<%= c.id %>" <%= myCategories.includes(c.id) ? 'checked' : '' %>>
+                <label class="btn btn-outline-primary btn-sm w-100 text-start" for="cat-<%= c.id %>"><i class="bi <%= c.icon %>"></i> <%= c.name %></label></div>
+            <% }) %>
+          </div>
+          <label class="form-label small mt-3">Bairros atendidos</label>
+          <textarea name="neighborhoods" class="form-control" rows="2"><%= myNeighborhoods.join(', ') %></textarea>
+        <% } %>
+
+        <h3 class="h6 fw-bold mt-4 mb-2">Verificação de identidade</h3>
+        <div class="row g-3">
+          <div class="col-md-4">
+            <select name="verification_status" class="form-select">
+              <% Object.entries(h.VERIFICATION).forEach(([k, s]) => { %><option value="<%= k %>" <%= v.verification_status === k ? 'selected' : '' %>><%= s.label %></option><% }) %>
+            </select>
+          </div>
+          <div class="col-md-8"><input name="verification_note" class="form-control" value="<%= v.verification_note || '' %>" placeholder="Observação (ex.: motivo da recusa)"></div>
+        </div>
+
+        <div class="d-flex justify-content-end mt-4"><button class="btn btn-primary px-4"><i class="bi bi-save"></i> Salvar alterações</button></div>
+      </div></form>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card shadow-sm mb-3"><div class="card-body small">
+        <h2 class="h6 fw-bold">Resumo</h2>
+        <div class="mb-1"><strong>Taxa:</strong>
+          <% if (target.role === 'admin') { %>—<% } else if (payment) { const f = feeMap[payment.status]; %>
+            <span class="badge text-bg-<%= f[0] %>"><%= f[1] %></span> <%= payment.exempt ? '(isento)' : h.money(payment.amount_cents) %>
+          <% } else { %><span class="badge text-bg-secondary">Pendente</span><% } %>
+          <% if (target.role !== 'admin' && payment?.status !== 'aprovado') { %>
+            <form method="post" action="/admin/usuarios/<%= target.id %>/isentar" class="d-inline" onsubmit="return confirm('Isentar este usuário da taxa?')"><button class="btn btn-link btn-sm p-0 ms-1">isentar</button></form>
+          <% } %>
+        </div>
+        <div class="mb-1"><strong>Verificação:</strong> <span class="badge text-bg-<%= h.VERIFICATION[target.verification_status].color %>"><%= h.VERIFICATION[target.verification_status].label %></span></div>
+        <% if (jobs.length) { %>
+          <div class="mt-2"><strong>Chamados recentes</strong></div>
+          <ul class="list-unstyled mb-0">
+            <% jobs.forEach(j => { const st = h.JOB_STATUS[j.status]; %>
+              <li class="d-flex justify-content-between gap-2 py-1 border-bottom"><a href="/chamados/<%= j.id %>" class="text-truncate"><%= j.title %></a><span class="badge text-bg-<%= st.color %> text-nowrap"><%= st.label.split(' ')[0] %></span></li>
+            <% }) %>
+          </ul>
+        <% } %>
+      </div></div>
+
+      <div class="card shadow-sm mb-3"><div class="card-body">
+        <h2 class="h6 fw-bold"><i class="bi bi-key"></i> Acesso</h2>
+        <% if (isSelf) { %>
+          <p class="small text-body-secondary mb-0">Esta é a sua conta. Use <a href="/conta/senha">Alterar senha</a>.</p>
+        <% } else { %>
+          <p class="small text-body-secondary">Gera uma senha temporária aleatória e desconecta o usuário de todos os aparelhos.</p>
+          <form method="post" action="/admin/usuarios/<%= target.id %>/senha" onsubmit="return confirm('Gerar nova senha para <%= target.name %>? A senha atual deixará de funcionar.')">
+            <button class="btn btn-outline-warning btn-sm w-100"><i class="bi bi-arrow-repeat"></i> Gerar senha temporária</button>
+          </form>
+        <% } %>
+      </div></div>
+
+      <div class="card border-danger shadow-sm mb-3" id="excluir"><div class="card-body">
+        <h2 class="h6 fw-bold text-danger"><i class="bi bi-trash"></i> Excluir conta</h2>
+        <% if (isSelf) { %>
+          <p class="small text-body-secondary mb-0">Para excluir sua própria conta, use Meu perfil → Excluir conta.</p>
+        <% } else if (target.role === 'admin' && blockers.length) { %>
+          <p class="small text-body-secondary mb-0"><%= blockers[0].text.replace('Você é', 'Esta conta é') %></p>
+        <% } else { %>
+          <p class="small text-body-secondary">Apaga dados pessoais, documentos, foto, portfólio e mídias do chat. Chamados concluídos e avaliações ficam como “Usuário removido”. <strong>Não pode ser desfeito.</strong></p>
+          <form method="post" action="/admin/usuarios/<%= target.id %>/excluir">
+            <% if (blockers.length) { %>
+              <div class="alert alert-warning small p-2">
+                <%= blockers.length %> chamado(s) em andamento:
+                <ul class="mb-1"><% blockers.forEach(b => { %><li><a href="<%= b.link %>"><%= b.text.replace('Chamado em andamento: ', '') %></a></li><% }) %></ul>
+                <div class="form-check"><input class="form-check-input" type="checkbox" name="force" value="1" id="force" required>
+                  <label class="form-check-label" for="force">Encerrar esses chamados e avisar a outra parte</label></div>
+              </div>
+            <% } %>
+            <input name="reason" class="form-control form-control-sm mb-2" maxlength="300" placeholder="Motivo (registrado no histórico)">
+            <input name="confirm" class="form-control form-control-sm mb-2" placeholder="Digite o e-mail do usuário" autocomplete="off" required>
+            <input type="password" name="admin_password" class="form-control form-control-sm mb-2" placeholder="Sua senha de administrador" autocomplete="current-password" required>
+            <button class="btn btn-danger btn-sm w-100">Excluir conta definitivamente</button>
+          </form>
+        <% } %>
+      </div></div>
+
+      <div class="card shadow-sm"><div class="card-body small">
+        <h2 class="h6 fw-bold"><i class="bi bi-clock-history"></i> Histórico de suporte</h2>
+        <% if (!log.length) { %><p class="text-body-secondary mb-0">Nenhuma ação administrativa registrada.</p><% } %>
+        <ul class="list-unstyled mb-0">
+          <% log.forEach(l => { %>
+            <li class="py-1 border-bottom"><strong><%= l.admin_name || 'Admin' %></strong> <%= l.action %><% if (l.details) { %>: <span class="text-body-secondary"><%= l.details %></span><% } %>
+              <div class="text-body-tertiary" style="font-size:.75rem"><%= h.dateBR(l.created_at) %></div></li>
+          <% }) %>
+        </ul>
+      </div></div>
+    </div>
+  </div>
+</div>
+<%- include('../partials/footer') %>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= typeof title !== 'undefined' ? title + ' · ' : '' %><%= APP_NAME %></title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/vendor/icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="d-flex flex-column min-vh-100">
+<nav class="navbar navbar-expand-lg bg-white border-bottom sticky-top">
+  <div class="container">
+    <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="/">
+      <span class="brand-mark"><i class="bi bi-house-check-fill"></i></span><%= APP_NAME %>
+    </a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-label="Menu">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="mainNav">
+      <ul class="navbar-nav me-auto">
+        <li class="nav-item"><a class="nav-link <%= path === '/buscar' ? 'active' : '' %>" href="/buscar">Encontrar profissionais</a></li>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown">Categorias</a>
+          <ul class="dropdown-menu">
+            <% allCategories.forEach(c => { %>
+              <li><a class="dropdown-item" href="/buscar?categoria=<%= c.slug %>"><i class="bi <%= c.icon %> me-2 text-primary"></i><%= c.name %></a></li>
+            <% }) %>
+          </ul>
+        </li>
+        <li class="nav-item"><a class="nav-link <%= path === '/como-funciona' ? 'active' : '' %>" href="/como-funciona">Como funciona</a></li>
+      </ul>
+      <ul class="navbar-nav align-items-lg-center gap-lg-2">
+        <% if (user) { %>
+          <li class="nav-item">
+            <a class="nav-link position-relative" href="/notificacoes" title="Notificações">
+              <i class="bi bi-bell fs-5"></i>
+              <span id="notif-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger <%= unreadNotifications ? '' : 'd-none' %>"><%= unreadNotifications %></span>
+            </a>
+          </li>
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle d-flex align-items-center gap-2" href="#" data-bs-toggle="dropdown">
+              <%- include('avatar', { person: user, size: 32 }) %>
+              <span><%= user.name.split(' ')[0] %></span>
+            </a>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <% if (user.role === 'admin') { %>
+                <li><a class="dropdown-item" href="/admin"><i class="bi bi-shield-lock me-2"></i>Administração</a></li>
+                <li><a class="dropdown-item" href="/admin/usuarios"><i class="bi bi-people me-2"></i>Usuários</a></li>
+                <li><a class="dropdown-item" href="/admin/pagamentos"><i class="bi bi-cash-coin me-2"></i>Pagamentos</a></li>
+                <li><a class="dropdown-item" href="/admin/pix"><i class="bi bi-qr-code me-2"></i>Configurar PIX</a></li>
+              <% } else { %>
+                <% if (!user.paid) { %>
+                  <li><a class="dropdown-item text-warning-emphasis fw-semibold" href="/conta/pagamento"><i class="bi bi-qr-code me-2"></i>Pagar taxa de inscrição</a></li>
+                <% } %>
+                <li><a class="dropdown-item" href="/conta/painel"><i class="bi bi-speedometer2 me-2"></i>Meu painel</a></li>
+                <li><a class="dropdown-item" href="/conta/perfil"><i class="bi bi-person me-2"></i>Meu perfil</a></li>
+                <li><a class="dropdown-item" href="/conta/verificacao"><i class="bi bi-patch-check me-2"></i>Verificação</a></li>
+                <% if (user.role === 'prestador') { %>
+                  <li><a class="dropdown-item" href="/conta/portfolio"><i class="bi bi-images me-2"></i>Portfólio</a></li>
+                  <li><a class="dropdown-item" href="/prestador/<%= user.id %>"><i class="bi bi-eye me-2"></i>Ver perfil público</a></li>
+                <% } %>
+              <% } %>
+              <li><a class="dropdown-item" href="/conta/senha"><i class="bi bi-key me-2"></i>Alterar senha</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><form method="post" action="/sair"><button class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Sair</button></form></li>
+            </ul>
+          </li>
+        <% } else { %>
+          <li class="nav-item"><a class="nav-link" href="/entrar">Entrar</a></li>
+          <li class="nav-item"><a class="btn btn-outline-primary btn-sm" href="/cadastro?tipo=prestador">Sou profissional</a></li>
+          <li class="nav-item"><a class="btn btn-primary btn-sm" href="/cadastro">Criar conta</a></li>
+        <% } %>
+      </ul>
+    </div>
+  </div>
+</nav>
+<main class="flex-grow-1">
+<% if (flash) { %>
+  <div class="container mt-3">
+    <div class="alert alert-<%= flash.type %> alert-dismissible fade show" role="alert">
+      <%= flash.msg %>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+    </div>
+  </div>
+<% } %>

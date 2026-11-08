@@ -1,0 +1,29 @@
+<%- include('../partials/header') %>
+<div class="container py-4" style="max-width:960px">
+  <a href="/admin" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Voltar</a>
+  <h1 class="h4 fw-bold mt-2"><%= target.name %> <span class="badge text-bg-light border"><%= target.role %></span>
+    <span class="badge text-bg-<%= h.VERIFICATION[target.verification_status].color %>"><%= h.VERIFICATION[target.verification_status].label %></span></h1>
+  <p class="text-body-secondary small"><%= target.email %> · Tel: <%= target.phone || '—' %> · CPF: <%= target.cpf ? target.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : '—' %>
+    · <%= [target.neighborhood, target.city, target.state].filter(Boolean).join(', ') || 'sem endereço' %></p>
+  <div class="row g-3 mb-4">
+    <% [['doc_cpf', 'Documento com CPF'], ['doc_antecedentes', 'Antecedentes criminais'], ['doc_selfie', 'Selfie com documento']].forEach(([f, label]) => { %>
+      <div class="col-md-4"><div class="card h-100"><div class="card-body">
+        <h2 class="h6"><%= label %></h2>
+        <% if (!target[f]) { %><span class="text-body-secondary small">Não enviado</span>
+        <% } else if (target[f].endsWith('.pdf')) { %><a class="btn btn-outline-primary btn-sm" target="_blank" href="/arquivos/documento/<%= target.id %>/<%= f %>"><i class="bi bi-file-pdf"></i> Abrir PDF</a>
+        <% } else { %><a target="_blank" href="/arquivos/documento/<%= target.id %>/<%= f %>"><img class="img-fluid rounded border" src="/arquivos/documento/<%= target.id %>/<%= f %>" alt="<%= label %>"></a><% } %>
+      </div></div></div>
+    <% }) %>
+  </div>
+  <% if (target.verification_status === 'em_analise') { %>
+    <form method="post" class="card shadow-sm"><div class="card-body">
+      <label class="form-label">Motivo (em caso de recusa)</label>
+      <input name="note" class="form-control mb-3" placeholder="Ex: selfie ilegível">
+      <div class="d-flex gap-2">
+        <button name="decision" value="aprovar" class="btn btn-success"><i class="bi bi-check-lg"></i> Aprovar</button>
+        <button name="decision" value="rejeitar" class="btn btn-outline-danger"><i class="bi bi-x-lg"></i> Rejeitar</button>
+      </div>
+    </div></form>
+  <% } %>
+</div>
+<%- include('../partials/footer') %>

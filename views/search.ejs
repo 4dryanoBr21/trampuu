@@ -1,0 +1,68 @@
+<%- include('partials/header') %>
+<div class="container py-4">
+  <div class="row g-4">
+    <aside class="col-lg-3">
+      <form class="card shadow-sm sticky-lg-top filter-card" style="top:80px">
+        <div class="card-body">
+          <h2 class="h6 fw-bold mb-3"><i class="bi bi-funnel"></i> Filtros</h2>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Busca</label>
+            <input name="q" value="<%= query.q %>" class="form-control" placeholder="Nome ou serviço">
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Categoria</label>
+            <select name="categoria" class="form-select">
+              <option value="">Todas</option>
+              <% allCategories.forEach(c => { %><option value="<%= c.slug %>" <%= query.categoria === c.slug ? 'selected' : '' %>><%= c.name %></option><% }) %>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Bairro</label>
+            <input name="bairro" value="<%= query.bairro %>" class="form-control" list="hoods" placeholder="Ex: Centro">
+            <datalist id="hoods"><% hoods.forEach(n => { %><option value="<%= n %>"><% }) %></datalist>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Avaliação mínima</label>
+            <select name="nota" class="form-select">
+              <option value="">Qualquer</option>
+              <% [4.5, 4, 3].forEach(n => { %><option value="<%= n %>" <%= Number(query.nota) === n ? 'selected' : '' %>><%= n.toString().replace('.', ',') %>+ estrelas</option><% }) %>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Ordenar por</label>
+            <select name="ordem" class="form-select">
+              <% [['avaliacao','Melhor avaliação'],['avaliacoes','Mais avaliações'],['servicos','Mais serviços concluídos'],['recentes','Mais recentes']].forEach(o => { %>
+                <option value="<%= o[0] %>" <%= query.ordem === o[0] ? 'selected' : '' %>><%= o[1] %></option>
+              <% }) %>
+            </select>
+          </div>
+          <div class="d-grid gap-2">
+            <button class="btn btn-primary">Aplicar filtros</button>
+            <a href="/buscar" class="btn btn-link btn-sm">Limpar</a>
+          </div>
+        </div>
+      </form>
+    </aside>
+    <section class="col-lg-9">
+      <div class="d-flex flex-wrap gap-2 mb-3 category-chips">
+        <a href="/buscar?<%= new URLSearchParams({ ...query, categoria: '' }) %>" class="btn btn-sm rounded-pill <%= !query.categoria ? 'btn-primary' : 'btn-outline-secondary' %>">Todas</a>
+        <% allCategories.forEach(c => { %>
+          <a href="/buscar?<%= new URLSearchParams({ ...query, categoria: c.slug }) %>" class="btn btn-sm rounded-pill <%= query.categoria === c.slug ? 'btn-primary' : 'btn-outline-secondary' %>"><i class="bi <%= c.icon %>"></i> <%= c.name %></a>
+        <% }) %>
+      </div>
+      <h1 class="h4 fw-bold"><%= category ? category.name : 'Profissionais verificados' %></h1>
+      <p class="text-body-secondary small"><%= providers.length %> profissiona<%= providers.length === 1 ? 'l encontrado' : 'is encontrados' %><%= query.bairro ? ` que atendem em “${query.bairro}”` : '' %></p>
+      <% if (!providers.length) { %>
+        <div class="text-center py-5 text-body-secondary">
+          <i class="bi bi-emoji-neutral display-4"></i>
+          <p class="mt-2">Nenhum profissional encontrado com esses filtros.</p>
+          <a href="/buscar" class="btn btn-outline-primary btn-sm">Ver todos</a>
+        </div>
+      <% } %>
+      <div class="row row-cols-1 row-cols-md-2 g-3">
+        <% providers.forEach(p => { %><div class="col"><%- include('partials/provider-card', { p }) %></div><% }) %>
+      </div>
+    </section>
+  </div>
+</div>
+<%- include('partials/footer') %>

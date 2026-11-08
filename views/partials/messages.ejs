@@ -1,0 +1,45 @@
+<% messages.forEach(m => { const mine = m.sender_id === user.id; %>
+  <% if (m.type === 'system') { %>
+    <div class="msg-system" data-id="<%= m.id %>"><span><i class="bi bi-info-circle"></i> <%= m.body %> · <%= h.timeBR(m.created_at) %></span></div>
+  <% } else { %>
+    <div class="msg <%= mine ? 'msg-mine' : 'msg-theirs' %>" data-id="<%= m.id %>">
+      <div class="msg-bubble <%= m.type === 'proposal' ? 'msg-proposal' : '' %> <%= m.type === 'location' ? 'msg-location' : '' %>">
+        <% if (!mine) { %><div class="msg-author"><%= m.sender_name %></div><% } %>
+        <% if (m.type === 'text') { %>
+          <div class="msg-text"><%= m.body %></div>
+        <% } else if (m.type === 'image') { %>
+          <a href="/arquivos/mensagem/<%= m.id %>" data-lightbox="Imagem enviada por <%= m.sender_name %>"><img src="/arquivos/mensagem/<%= m.id %>" class="msg-media" alt="Imagem" loading="lazy"></a>
+          <% if (m.body) { %><div class="msg-text mt-1"><%= m.body %></div><% } %>
+        <% } else if (m.type === 'video') { %>
+          <video src="/arquivos/mensagem/<%= m.id %>" class="msg-media" controls preload="metadata"></video>
+        <% } else if (m.type === 'location') { %>
+          <div class="fw-semibold mb-1"><i class="bi bi-geo-alt-fill text-danger"></i> Localização do imóvel</div>
+          <div class="small"><%= m.meta.address %></div>
+          <% if (m.meta.lat != null) { %>
+            <iframe class="msg-map mt-2" loading="lazy" title="Mapa"
+              src="https://www.openstreetmap.org/export/embed.html?bbox=<%= m.meta.lng - 0.004 %>,<%= m.meta.lat - 0.003 %>,<%= m.meta.lng + 0.004 %>,<%= m.meta.lat + 0.003 %>&layer=mapnik&marker=<%= m.meta.lat %>,<%= m.meta.lng %>"></iframe>
+          <% } %>
+          <a class="btn btn-sm btn-outline-primary mt-2" target="_blank" rel="noopener"
+             href="https://www.google.com/maps/search/?api=1&query=<%= encodeURIComponent(m.meta.lat != null ? m.meta.lat + ',' + m.meta.lng : m.meta.address) %>"><i class="bi bi-map"></i> Abrir no mapa</a>
+          <% if (m.body) { %><div class="msg-text mt-2"><%= m.body %></div><% } %>
+        <% } else if (m.type === 'proposal') { const st = m.meta.status; %>
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="fw-bold"><i class="bi bi-file-earmark-text"></i> Proposta</span>
+            <span class="badge text-bg-<%= { pendente: 'warning', aceita: 'success', recusada: 'danger', substituida: 'secondary' }[st] %>"><%= { pendente: 'Aguardando resposta', aceita: 'Aceita', recusada: 'Recusada', substituida: 'Substituída' }[st] %></span>
+          </div>
+          <div class="fs-4 fw-bold text-primary"><%= h.money(m.meta.price_cents) %></div>
+          <% if (m.meta.deadline) { %><div class="small text-body-secondary mb-1"><i class="bi bi-calendar-event"></i> <%= m.meta.deadline %></div><% } %>
+          <div class="msg-text small"><%= m.body %></div>
+          <% if (st === 'pendente' && job.isClient && job.status === 'negociacao') { %>
+            <div class="d-flex gap-2 mt-3">
+              <form method="post" action="/chamados/<%= job.id %>/proposta/<%= m.id %>/aceitar" class="flex-grow-1"
+                    onsubmit="return confirm('Aceitar a proposta de <%= h.money(m.meta.price_cents) %>?')"><button class="btn btn-success btn-sm w-100"><i class="bi bi-check-lg"></i> Aceitar</button></form>
+              <form method="post" action="/chamados/<%= job.id %>/proposta/<%= m.id %>/recusar" class="flex-grow-1"><button class="btn btn-outline-danger btn-sm w-100">Recusar</button></form>
+            </div>
+          <% } %>
+        <% } %>
+        <div class="msg-time"><%= h.timeBR(m.created_at) %><% if (mine && m.read_at) { %> <i class="bi bi-check2-all text-primary" title="Lida"></i><% } else if (mine) { %> <i class="bi bi-check2"></i><% } %></div>
+      </div>
+    </div>
+  <% } %>
+<% }) %>

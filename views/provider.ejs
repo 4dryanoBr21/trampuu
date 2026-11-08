@@ -1,0 +1,141 @@
+<%- include('partials/header') %>
+<div class="profile-cover"></div>
+<div class="container">
+  <% if (provider.verification_status !== 'aprovado') { %>
+    <div class="alert alert-warning mt-3"><i class="bi bi-eye-slash"></i> Este perfil ainda não está visível ao público (verificação: <%= h.VERIFICATION[provider.verification_status].label %>).</div>
+  <% } %>
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="card shadow-sm profile-head">
+        <div class="card-body d-flex flex-column flex-md-row gap-4 align-items-md-center">
+          <%- include('partials/avatar', { person: provider, size: 112 }) %>
+          <div class="flex-grow-1">
+            <h1 class="h3 fw-bold mb-1"><%= provider.name %>
+              <% if (provider.verification_status === 'aprovado') { %><span class="badge text-bg-primary fs-6 align-middle"><i class="bi bi-patch-check-fill"></i> Verificado</span><% } %>
+            </h1>
+            <div class="mb-2">
+              <% categories.forEach(c => { %><a href="/buscar?categoria=<%= c.slug %>" class="badge rounded-pill text-bg-light border text-decoration-none me-1"><i class="bi <%= c.icon %>"></i> <%= c.name %></a><% }) %>
+            </div>
+            <div class="d-flex flex-wrap gap-3 small text-body-secondary">
+              <span><% if (stats.total) { %><%- include('partials/stars', { value: stats.avg }) %> <strong class="text-body"><%= stats.avg.toFixed(1).replace('.', ',') %></strong> (<%= stats.total %> avaliaç<%= stats.total === 1 ? 'ão' : 'ões' %>)<% } else { %>Sem avaliações ainda<% } %></span>
+              <span><i class="bi bi-check2-circle"></i> <%= jobsDone %> serviços concluídos</span>
+              <% if (provider.years_experience) { %><span><i class="bi bi-award"></i> <%= provider.years_experience %> anos de experiência</span><% } %>
+              <span><i class="bi bi-calendar3"></i> Na plataforma desde <%= h.dateBR(provider.created_at, false) %></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <% if (provider.bio) { %>
+        <div class="card shadow-sm mt-4"><div class="card-body">
+          <h2 class="h5 fw-bold">Sobre</h2>
+          <p class="mb-0" style="white-space:pre-line"><%= provider.bio %></p>
+        </div></div>
+      <% } %>
+
+      <div class="card shadow-sm mt-4" id="portfolio"><div class="card-body">
+        <h2 class="h5 fw-bold mb-3"><i class="bi bi-images text-primary"></i> Portfólio · antes e depois</h2>
+        <% if (!portfolio.length) { %><p class="text-body-secondary mb-0">Nenhum trabalho publicado ainda.</p><% } %>
+        <div class="row g-3">
+          <% portfolio.forEach(item => { %>
+            <div class="col-md-6">
+              <div class="portfolio-item border rounded-3 overflow-hidden h-100">
+                <div class="row g-0">
+                  <% if (item.before_image) { %>
+                    <div class="col-6 position-relative">
+                      <a href="/uploads/<%= item.before_image %>" data-lightbox="<%= item.title %> · Antes"><img src="/uploads/<%= item.before_image %>" class="w-100 ba-img" alt="Antes"></a>
+                      <span class="ba-tag bg-dark">Antes</span>
+                    </div>
+                  <% } %>
+                  <div class="<%= item.before_image ? 'col-6' : 'col-12' %> position-relative">
+                    <a href="/uploads/<%= item.after_image %>" data-lightbox="<%= item.title %> · Depois"><img src="/uploads/<%= item.after_image %>" class="w-100 ba-img" alt="Depois"></a>
+                    <span class="ba-tag bg-success">Depois</span>
+                  </div>
+                </div>
+                <div class="p-3">
+                  <h3 class="h6 fw-bold mb-1"><%= item.title %></h3>
+                  <% if (item.description) { %><p class="small text-body-secondary mb-0"><%= item.description %></p><% } %>
+                </div>
+              </div>
+            </div>
+          <% }) %>
+        </div>
+      </div></div>
+
+      <div class="card shadow-sm mt-4" id="avaliacoes"><div class="card-body">
+        <h2 class="h5 fw-bold mb-3"><i class="bi bi-star text-warning"></i> Avaliações de clientes</h2>
+        <% if (stats.total) { %>
+          <div class="row align-items-center mb-4 g-3">
+            <div class="col-sm-4 text-center">
+              <div class="display-4 fw-bold"><%= stats.avg.toFixed(1).replace('.', ',') %></div>
+              <%- include('partials/stars', { value: stats.avg }) %>
+              <div class="small text-body-secondary"><%= stats.total %> avaliaç<%= stats.total === 1 ? 'ão' : 'ões' %></div>
+            </div>
+            <div class="col-sm-8">
+              <% distribution.forEach(d => { %>
+                <div class="d-flex align-items-center gap-2 small">
+                  <span style="width:2.5rem"><%= d.star %> <i class="bi bi-star-fill text-warning"></i></span>
+                  <div class="progress flex-grow-1" style="height:8px"><div class="progress-bar bg-warning" style="width:<%= stats.total ? d.n / stats.total * 100 : 0 %>%"></div></div>
+                  <span class="text-body-secondary" style="width:2rem"><%= d.n %></span>
+                </div>
+              <% }) %>
+            </div>
+          </div>
+        <% } else { %><p class="text-body-secondary">Este profissional ainda não recebeu avaliações.</p><% } %>
+        <% reviews.forEach(r => { %>
+          <div class="border-top py-3">
+            <div class="d-flex justify-content-between">
+              <div><strong><%= r.client_name.split(' ')[0] %> <%= (r.client_name.split(' ')[1] || '').charAt(0) %>.</strong>
+                <% if (r.client_neighborhood) { %><span class="small text-body-secondary">· <%= r.client_neighborhood %></span><% } %></div>
+              <span class="small text-body-secondary"><%= h.dateBR(r.created_at, false) %></span>
+            </div>
+            <%- include('partials/stars', { value: r.rating }) %>
+            <span class="small text-body-secondary ms-1">· <%= r.job_title %></span>
+            <% if (r.comment) { %><p class="mb-0 mt-1"><%= r.comment %></p><% } %>
+            <span class="badge text-bg-light border mt-1"><i class="bi bi-check2"></i> Serviço contratado pela plataforma</span>
+          </div>
+        <% }) %>
+      </div></div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card shadow-sm sticky-lg-top" style="top:80px"><div class="card-body">
+        <% if (isOwner) { %>
+          <h2 class="h6 fw-bold">Este é o seu perfil público</h2>
+          <div class="d-grid gap-2">
+            <a href="/conta/perfil" class="btn btn-primary"><i class="bi bi-pencil"></i> Editar perfil</a>
+            <a href="/conta/portfolio" class="btn btn-outline-primary"><i class="bi bi-images"></i> Gerenciar portfólio</a>
+          </div>
+        <% } else { %>
+          <h2 class="h6 fw-bold">Precisa de um serviço?</h2>
+          <p class="small text-body-secondary">Descreva o problema, envie fotos e negocie direto com <%= provider.name.split(' ')[0] %> pelo chat seguro.</p>
+          <div class="d-grid">
+            <% if (!user || user.role === 'cliente') { %>
+              <a href="/chamados/novo?prestador=<%= provider.id %>" class="btn btn-primary btn-lg"><i class="bi bi-chat-dots"></i> Solicitar orçamento</a>
+            <% } else { %>
+              <button class="btn btn-secondary" disabled>Disponível para contas de cliente</button>
+            <% } %>
+          </div>
+        <% } %>
+        <hr>
+        <h3 class="h6 fw-bold"><i class="bi bi-geo-alt text-primary"></i> Bairros atendidos</h3>
+        <div class="d-flex flex-wrap gap-1 mb-3">
+          <% neighborhoods.forEach(n => { %><span class="badge text-bg-light border"><%= n %></span><% }) %>
+        </div>
+        <h3 class="h6 fw-bold"><i class="bi bi-shield-check text-success"></i> Verificações</h3>
+        <ul class="list-unstyled small mb-0">
+          <% const ok = provider.verification_status === 'aprovado'; %>
+          <li><i class="bi <%= ok ? 'bi-check-circle-fill text-success' : 'bi-circle text-body-tertiary' %>"></i> CPF validado</li>
+          <li><i class="bi <%= ok ? 'bi-check-circle-fill text-success' : 'bi-circle text-body-tertiary' %>"></i> Antecedentes criminais</li>
+          <li><i class="bi <%= ok ? 'bi-check-circle-fill text-success' : 'bi-circle text-body-tertiary' %>"></i> Selfie com documento</li>
+        </ul>
+      </div></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="lightbox" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content bg-dark">
+  <div class="modal-header border-0"><h5 class="modal-title text-white"></h5><button class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body text-center pt-0"><img class="img-fluid rounded" alt=""></div>
+</div></div></div>
+<%- include('partials/footer') %>

@@ -1,0 +1,218 @@
+<%- include('../partials/header', { title }) %>
+<% const st = h.JOB_STATUS[job.status];
+   const open = ['negociacao','em_andamento','aguardando_confirmacao'].includes(job.status);
+   const participant = job.isClient || job.isProvider;
+   const other = job.isClient
+     ? { name: job.provider_name, avatar: job.provider_avatar, verified: job.provider_verification === 'aprovado', role: 'Profissional' }
+     : { name: job.client_name, avatar: job.client_avatar, verified: job.client_verification === 'aprovado', role: 'Cliente' }; %>
+<div class="container py-4">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <a href="/conta/painel" class="btn btn-light btn-sm"><i class="bi bi-arrow-left"></i></a>
+    <h1 class="h5 fw-bold mb-0 me-2"><%= job.title %></h1>
+    <span class="badge text-bg-<%= st.color %>"><i class="bi <%= st.icon %>"></i> <%= st.label %></span>
+  </div>
+
+  <!-- Etapas -->
+  <% const steps = ['negociacao','em_andamento','aguardando_confirmacao','concluido'];
+     const idx = steps.indexOf(job.status); %>
+  <% if (job.status !== 'cancelado') { %>
+  <div class="job-steps mb-4">
+    <% ['Negociação','Acordado','Finalizado pelo profissional','Confirmado'].forEach((label, i) => { %>
+      <div class="job-step <%= i < idx || job.status === 'concluido' ? 'done' : i === idx ? 'current' : '' %>"><span><%= i + 1 %></span><small><%= label %></small></div>
+    <% }) %>
+  </div>
+  <% } %>
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="card shadow-sm chat-card">
+        <div class="card-header bg-white d-flex align-items-center gap-2 py-2">
+          <%- include('../partials/avatar', { person: other, size: 40 }) %>
+          <div class="flex-grow-1">
+            <div class="fw-semibold"><%= other.name %> <% if (other.verified) { %><i class="bi bi-patch-check-fill text-primary" title="Identidade verificada"></i><% } %></div>
+            <div class="small text-body-secondary"><%= other.role %><%= job.isClient ? '' : ' · ' + job.client_neighborhood + ' – ' + job.client_city %></div>
+          </div>
+          <span class="small text-success d-none d-md-inline"><i class="bi bi-shield-lock"></i> Chat seguro e registrado</span>
+        </div>
+        <div id="chat" class="chat-body" data-job="<%= job.id %>" data-last-id="<%= lastId %>" data-state="<%= stateKey %>">
+          <%- messagesHtml %>
+        </div>
+        <% if (participant && open) { %>
+          <form id="composer" class="card-footer bg-white" method="post" action="/chamados/<%= job.id %>/mensagens" enctype="multipart/form-data">
+            <div id="attach-preview" class="small text-body-secondary mb-1"></div>
+            <div class="d-flex gap-2 align-items-end">
+              <label class="btn btn-light" title="Anexar fotos ou vídeos">
+                <i class="bi bi-paperclip"></i><input type="file" name="media" accept="image/*,video/*" multiple hidden>
+              </label>
+              <textarea name="body" class="form-control" rows="1" maxlength="4000" placeholder="Escreva uma mensagem…"></textarea>
+              <button class="btn btn-primary"><i class="bi bi-send-fill"></i></button>
+            </div>
+            <div class="form-text"><i class="bi bi-info-circle"></i> Mantenha a negociação aqui: o histórico protege você em caso de problemas.</div>
+          </form>
+        <% } else { %>
+          <div class="card-footer text-center small text-body-secondary">Este chamado está <%= st.label.toLowerCase() %>. O histórico continua disponível.</div>
+        <% } %>
+      </div>
+    </div>
+
+    <aside class="col-lg-4">
+      <!-- Ações -->
+      <% if (participant) { %>
+      <div class="card shadow-sm mb-3"><div class="card-body">
+        <h2 class="h6 fw-bold mb-3">Próximo passo</h2>
+
+        <% if (job.status === 'negociacao' && job.isProvider) { %>
+          <p class="small text-body-secondary">Analise as fotos, tire dúvidas e envie uma proposta com escopo e valor.</p>
+          <button class="btn btn-primary w-100 mb-2" data-bs-toggle="modal" data-bs-target="#m-proposal"><i class="bi bi-file-earmark-text"></i> Enviar proposta</button>
+        <% } %>
+        <% if (job.status === 'negociacao' && job.isClient) { %>
+          <p class="small text-body-secondary">Negocie pelo chat. Quando o profissional enviar uma proposta, você poderá aceitá-la aqui.</p>
+        <% } %>
+
+        <% if (job.isClient && open && !job.address_shared) { %>
+          <button class="btn btn-outline-primary w-100 mb-2" data-bs-toggle="modal" data-bs-target="#m-location"><i class="bi bi-geo-alt"></i> Compartilhar localização do imóvel</button>
+        <% } %>
+        <% if (job.address_shared) { %>
+          <div class="small text-success mb-2"><i class="bi bi-geo-alt-fill"></i> Localização exata compartilhada no chat.</div>
+        <% } else if (job.isProvider && open) { %>
+          <div class="small text-body-secondary mb-2"><i class="bi bi-geo-alt"></i> Bairro: <strong><%= job.client_neighborhood %></strong> – <%= job.client_city %>/<%= job.client_state %>. O endereço exato será enviado pelo cliente.</div>
+        <% } %>
+
+        <% if (job.status === 'em_andamento' && job.isProvider) { %>
+          <p class="small text-body-secondary">Terminou? Limpe a área de trabalho, tire uma foto do resultado e marque como concluído.</p>
+          <button class="btn btn-success w-100" data-bs-toggle="modal" data-bs-target="#m-complete"><i class="bi bi-check2-square"></i> Marcar Serviço como Concluído</button>
+        <% } %>
+        <% if (job.status === 'em_andamento' && job.isClient) { %>
+          <p class="small text-body-secondary mb-0"><i class="bi bi-hammer"></i> Serviço acordado. Quando o profissional finalizar, você será avisado para inspecionar.</p>
+        <% } %>
+
+        <% if (job.status === 'aguardando_confirmacao') { %>
+          <% if (job.completion_photo) { %>
+            <div class="small fw-semibold mb-1">Foto do resultado</div>
+            <a href="/arquivos/conclusao/<%= job.id %>" data-lightbox="Resultado do serviço"><img src="/arquivos/conclusao/<%= job.id %>" class="img-fluid rounded mb-2" alt="Resultado"></a>
+          <% } %>
+          <% if (job.completion_note) { %><p class="small fst-italic">“<%= job.completion_note %>”</p><% } %>
+          <% if (job.isClient) { %>
+            <p class="small text-body-secondary">Inspecione o serviço no local. Está tudo certo?</p>
+            <form method="post" action="/chamados/<%= job.id %>/confirmar" onsubmit="return confirm('Confirmar que o serviço foi concluído conforme combinado?')">
+              <button class="btn btn-success w-100 mb-2"><i class="bi bi-patch-check"></i> Serviço concluído</button>
+            </form>
+            <button class="btn btn-outline-warning w-100" data-bs-toggle="modal" data-bs-target="#m-adjust"><i class="bi bi-arrow-counterclockwise"></i> Pedir ajustes</button>
+          <% } else { %>
+            <p class="small text-body-secondary mb-0"><i class="bi bi-hourglass-split"></i> Aguardando o cliente inspecionar e confirmar.</p>
+          <% } %>
+        <% } %>
+
+        <% if (job.status === 'concluido') { %>
+          <% if (review) { %>
+            <div class="small fw-semibold">Avaliação do cliente</div>
+            <%- include('../partials/stars', { value: review.rating }) %>
+            <% if (review.comment) { %><p class="small mt-1 mb-0">“<%= review.comment %>”</p><% } %>
+          <% } else if (job.isClient) { %>
+            <form method="post" action="/chamados/<%= job.id %>/avaliar" id="avaliar">
+              <p class="small text-body-secondary mb-2">Como foi o serviço de <%= job.provider_name.split(' ')[0] %>?</p>
+              <div class="star-input mb-2">
+                <% for (let i = 5; i >= 1; i--) { %>
+                  <input type="radio" name="rating" value="<%= i %>" id="star<%= i %>" required><label for="star<%= i %>" title="<%= i %> estrela<%= i > 1 ? 's' : '' %>"><i class="bi bi-star-fill"></i></label>
+                <% } %>
+              </div>
+              <textarea name="comment" class="form-control mb-2" rows="3" maxlength="1500" placeholder="Conte como foi: pontualidade, qualidade, limpeza…"></textarea>
+              <button class="btn btn-primary w-100"><i class="bi bi-send"></i> Enviar avaliação</button>
+            </form>
+          <% } else { %>
+            <p class="small text-body-secondary mb-0">Aguardando avaliação do cliente.</p>
+          <% } %>
+        <% } %>
+
+        <% if (job.status === 'negociacao') { %>
+          <form method="post" action="/chamados/<%= job.id %>/cancelar" onsubmit="return confirm('Encerrar esta negociação?')">
+            <button class="btn btn-link btn-sm text-danger w-100 mt-1">Encerrar negociação</button>
+          </form>
+        <% } %>
+        <% if (job.status === 'cancelado') { %><p class="small text-body-secondary mb-0">Negociação encerrada.</p><% } %>
+      </div></div>
+      <% } %>
+
+      <!-- Detalhes -->
+      <div class="card shadow-sm"><div class="card-body small">
+        <h2 class="h6 fw-bold">Detalhes do chamado</h2>
+        <dl class="mb-0">
+          <dt>Categoria</dt><dd><%= job.category_name %></dd>
+          <dt>Aberto em</dt><dd><%= h.dateBR(job.created_at) %></dd>
+          <% if (job.agreed_price_cents) { %>
+            <dt>Valor acordado</dt><dd class="fs-5 fw-bold text-primary"><%= h.money(job.agreed_price_cents) %></dd>
+            <dt>Escopo acordado</dt><dd style="white-space:pre-line"><%= job.agreed_scope %></dd>
+          <% } %>
+          <% if (job.completed_at) { %><dt>Concluído em</dt><dd><%= h.dateBR(job.completed_at) %></dd><% } %>
+          <dt><%= job.isClient ? 'Profissional' : 'Cliente' %></dt>
+          <dd><% if (job.isClient || !participant) { %><a href="/prestador/<%= job.provider_id %>"><%= job.provider_name %></a><% } else { %><%= job.client_name %><% } %></dd>
+        </dl>
+      </div></div>
+    </aside>
+  </div>
+</div>
+
+<% if (participant) { %>
+<!-- Modal: proposta -->
+<div class="modal fade" id="m-proposal" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" action="/chamados/<%= job.id %>/proposta">
+  <div class="modal-header"><h5 class="modal-title">Enviar proposta</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="mb-3"><label class="form-label">Escopo do serviço</label><textarea name="scope" class="form-control" rows="4" required minlength="10" placeholder="O que está incluso, materiais, garantia…"></textarea></div>
+    <div class="row g-3">
+      <div class="col-6"><label class="form-label">Valor (R$)</label><input name="price" class="form-control" inputmode="decimal" placeholder="350,00" required></div>
+      <div class="col-6"><label class="form-label">Prazo / data</label><input name="deadline" class="form-control" placeholder="Sábado, 8h às 12h"></div>
+    </div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-primary">Enviar proposta</button></div>
+</form></div></div>
+
+<!-- Modal: localização -->
+<% if (clientUser) { %>
+<div class="modal fade" id="m-location" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" action="/chamados/<%= job.id %>/localizacao" id="location-form">
+  <div class="modal-header"><h5 class="modal-title">Compartilhar localização</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="small text-body-secondary">O endereço abaixo (do seu perfil) será enviado a <%= job.provider_name.split(' ')[0] %> no chat.</p>
+    <div class="p-3 bg-body-tertiary rounded mb-3"><i class="bi bi-geo-alt-fill text-danger"></i>
+      <%= clientUser.street %>, <%= clientUser.number %><%= clientUser.complement ? ' – ' + clientUser.complement : '' %> – <%= clientUser.neighborhood %>, <%= clientUser.city %>/<%= clientUser.state %>
+      <div><a href="/conta/perfil" class="small">Alterar endereço</a></div>
+    </div>
+    <input type="hidden" name="lat"><input type="hidden" name="lng">
+    <div class="form-check mb-3">
+      <input class="form-check-input" type="checkbox" id="use-gps">
+      <label class="form-check-label small" for="use-gps">Incluir ponto exato no mapa (GPS) — use só se estiver no imóvel</label>
+      <div id="gps-status" class="small text-body-secondary"></div>
+    </div>
+    <label class="form-label small">Observações de acesso (opcional)</label>
+    <input name="note" class="form-control" maxlength="500" placeholder="Ex: portão azul, interfone 12, estacionar na rua">
+  </div>
+  <div class="modal-footer"><button class="btn btn-primary"><i class="bi bi-send"></i> Compartilhar</button></div>
+</form></div></div>
+<% } %>
+
+<!-- Modal: concluir -->
+<div class="modal fade" id="m-complete" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" action="/chamados/<%= job.id %>/concluir" enctype="multipart/form-data">
+  <div class="modal-header"><h5 class="modal-title">Marcar Serviço como Concluído</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <ul class="small text-body-secondary">
+      <li>Limpe a área de trabalho antes de fotografar.</li>
+      <li>A foto será enviada ao cliente para inspeção.</li>
+    </ul>
+    <div class="mb-3"><label class="form-label">Foto do resultado</label><input type="file" name="photo" class="form-control" accept="image/*" capture="environment" required></div>
+    <div><label class="form-label">Observações (opcional)</label><textarea name="note" class="form-control" rows="2" maxlength="1000" placeholder="Garantia, cuidados, materiais que sobraram…"></textarea></div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-success"><i class="bi bi-check2-square"></i> Marcar como concluído</button></div>
+</form></div></div>
+
+<!-- Modal: ajustes -->
+<div class="modal fade" id="m-adjust" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" action="/chamados/<%= job.id %>/ajustes">
+  <div class="modal-header"><h5 class="modal-title">Pedir ajustes</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><label class="form-label">O que precisa ser ajustado?</label><textarea name="reason" class="form-control" rows="3" required minlength="5"></textarea></div>
+  <div class="modal-footer"><button class="btn btn-warning">Enviar pedido</button></div>
+</form></div></div>
+<% } %>
+
+<div class="modal fade" id="lightbox" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content bg-dark">
+  <div class="modal-header border-0"><h5 class="modal-title text-white"></h5><button class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body text-center pt-0"><img class="img-fluid rounded" alt=""></div>
+</div></div></div>
+<%- include('../partials/footer', { scripts: ['/static/js/chat.js'] }) %>

@@ -1,0 +1,74 @@
+<%- include('../partials/header') %>
+<% const isPro = user.role === 'prestador'; %>
+<div class="container py-4" style="max-width:860px">
+  <h1 class="h3 fw-bold mb-1">Meu perfil</h1>
+  <p class="text-body-secondary small mb-4"><%= isPro ? 'Essas informações aparecem no seu perfil público (exceto telefone e endereço).' : 'Seu endereço só é compartilhado com o profissional quando você decidir, pelo chat.' %></p>
+  <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
+  <form method="post" action="/conta/perfil" enctype="multipart/form-data">
+    <div class="card shadow-sm mb-4"><div class="card-body">
+      <h2 class="h6 fw-bold mb-3">Dados pessoais</h2>
+      <div class="d-flex gap-3 align-items-center mb-3">
+        <span id="avatar-preview"><%- include('../partials/avatar', { person: user, size: 80 }) %></span>
+        <div>
+          <label class="form-label mb-1">Foto de perfil <%= isPro ? '(obrigatória)' : '' %></label>
+          <input type="file" name="avatar" accept="image/*" class="form-control form-control-sm" data-preview="#avatar-preview">
+        </div>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6"><label class="form-label">Nome completo</label><input name="name" class="form-control" value="<%= user.name %>" required></div>
+        <div class="col-md-6"><label class="form-label">E-mail</label><input class="form-control" value="<%= user.email %>" disabled></div>
+        <div class="col-md-6"><label class="form-label">Telefone (WhatsApp)</label><input name="phone" class="form-control" data-mask="phone" value="<%= user.phone || '' %>" placeholder="(11) 91234-5678" required></div>
+        <% if (isPro) { %>
+          <div class="col-md-6"><label class="form-label">Anos de experiência</label><input type="number" min="0" max="70" name="years_experience" class="form-control" value="<%= user.years_experience || '' %>"></div>
+          <div class="col-12"><label class="form-label">Sobre você</label><textarea name="bio" class="form-control" rows="4" maxlength="1500" placeholder="Conte sua experiência, especialidades e como trabalha."><%= user.bio || '' %></textarea></div>
+        <% } %>
+      </div>
+    </div></div>
+
+    <% if (isPro) { %>
+      <div class="card shadow-sm mb-4"><div class="card-body">
+        <h2 class="h6 fw-bold mb-3">Áreas de atuação</h2>
+        <div class="row row-cols-2 row-cols-md-3 g-2">
+          <% allCategories.forEach(c => { %>
+            <div class="col">
+              <input type="checkbox" class="btn-check" name="categories" value="<%= c.id %>" id="cat-<%= c.id %>" <%= myCategories.includes(c.id) ? 'checked' : '' %>>
+              <label class="btn btn-outline-primary w-100 text-start" for="cat-<%= c.id %>"><i class="bi <%= c.icon %>"></i> <%= c.name %></label>
+            </div>
+          <% }) %>
+        </div>
+        <h2 class="h6 fw-bold mt-4 mb-2">Bairros atendidos</h2>
+        <textarea name="neighborhoods" class="form-control" rows="2" placeholder="Separe por vírgula. Ex: Centro, Jardim América, Vila Nova"><%= myNeighborhoods.join(', ') %></textarea>
+      </div></div>
+    <% } %>
+
+    <div class="card shadow-sm mb-4"><div class="card-body">
+      <h2 class="h6 fw-bold mb-1">Endereço <%= isPro ? '(base de atendimento)' : 'do imóvel' %></h2>
+      <p class="small text-body-secondary">Digite o CEP para preencher automaticamente.</p>
+      <div class="row g-3">
+        <div class="col-md-3"><label class="form-label">CEP</label><input name="cep" class="form-control" data-mask="cep" data-cep value="<%= user.cep || '' %>" placeholder="00000-000"></div>
+        <div class="col-md-7"><label class="form-label">Rua</label><input name="street" class="form-control" value="<%= user.street || '' %>"></div>
+        <div class="col-md-2"><label class="form-label">Número</label><input name="number" class="form-control" value="<%= user.number || '' %>"></div>
+        <div class="col-md-4"><label class="form-label">Complemento</label><input name="complement" class="form-control" value="<%= user.complement || '' %>" placeholder="Apto, bloco…"></div>
+        <div class="col-md-4"><label class="form-label">Bairro</label><input name="neighborhood" class="form-control" value="<%= user.neighborhood || '' %>"></div>
+        <div class="col-md-3"><label class="form-label">Cidade</label><input name="city" class="form-control" value="<%= user.city || '' %>"></div>
+        <div class="col-md-1"><label class="form-label">UF</label>
+          <select name="state" class="form-select px-2"><option value=""></option><% UFS.forEach(uf => { %><option <%= user.state === uf ? 'selected' : '' %>><%= uf %></option><% }) %></select>
+        </div>
+      </div>
+    </div></div>
+
+    <div class="d-flex justify-content-end gap-2">
+      <a href="/conta/painel" class="btn btn-light">Cancelar</a>
+      <button class="btn btn-primary px-4">Salvar perfil</button>
+    </div>
+  </form>
+
+  <div class="card border-danger-subtle mt-5"><div class="card-body d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+    <div>
+      <h2 class="h6 fw-bold text-danger mb-1">Excluir conta</h2>
+      <p class="small text-body-secondary mb-0">Remove seu perfil e seus dados pessoais da plataforma de forma permanente.</p>
+    </div>
+    <a href="/conta/excluir" class="btn btn-outline-danger btn-sm text-nowrap"><i class="bi bi-trash"></i> Excluir minha conta</a>
+  </div></div>
+</div>
+<%- include('../partials/footer') %>

@@ -1,0 +1,39 @@
+name: trampuu
+
+services:
+  app:
+    build: .
+    image: trampuu-app
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      SESSION_SECRET: ${SESSION_SECRET:?Defina SESSION_SECRET no .env}
+      APP_NAME: ${APP_NAME:-Trampuu}
+    ports:
+      - "127.0.0.1:${LOCAL_PORT:-3000}:3000"   # acesso local: http://localhost:3000
+    volumes:
+      - trampuu-data:/app/data                 # banco SQLite
+      - trampuu-uploads:/app/uploads           # fotos, documentos, mídias do chat
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?Defina NGROK_AUTHTOKEN no .env}
+      NGROK_DOMAIN: ${NGROK_DOMAIN:-}
+    # usa o domínio fixo se NGROK_DOMAIN estiver preenchido
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf 'version: 3\nagent:\n  web_addr: 0.0.0.0:4040\n' > /tmp/ngrok.yml &&
+        exec ngrok http http://app:3000 --config /tmp/ngrok.yml --log stdout --log-format logfmt
+        $${NGROK_DOMAIN:+--url=$$NGROK_DOMAIN}
+    ports:
+      - "127.0.0.1:4040:4040"                  # painel de inspeção: http://localhost:4040
+
+volumes:
+  trampuu-data:
+  trampuu-uploads:

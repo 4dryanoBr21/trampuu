@@ -1,0 +1,221 @@
+// Camada de dados — SQLite nativo do Node (node:sqlite, Node >= 22.13)
+const path = require('path');
+const fs = require('fs');
+const { DatabaseSync } = require('node:sqlite');
+
+const DATA_DIR = path.join(__dirname, 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'trampuu.db'));
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  role TEXT NOT NULL CHECK (role IN ('cliente','prestador','admin')),
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  phone TEXT,
+  avatar TEXT,
+  bio TEXT,
+  years_experience INTEGER,
+  -- endereço
+  cep TEXT, street TEXT, number TEXT, complement TEXT,
+  neighborhood TEXT, city TEXT, state TEXT,
+  -- verificação de identidade
+  cpf TEXT,
+  doc_cpf TEXT, doc_antecedentes TEXT, doc_selfie TEXT,
+  verification_status TEXT NOT NULL DEFAULT 'nao_enviado'
+    CHECK (verification_status IN ('nao_enviado','em_analise','aprovado','rejeitado')),
+  verification_note TEXT,
+  verified_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  slug TEXT NOT NULL UNIQUE,
+  icon TEXT NOT NULL DEFAULT 'bi-tools'
+);
+
+CREATE TABLE IF NOT EXISTS provider_categories (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, category_id)
+);
+
+CREATE TABLE IF NOT EXISTS provider_neighborhoods (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  neighborhood TEXT NOT NULL,
+  PRIMARY KEY (user_id, neighborhood)
+);
+
+CREATE TABLE IF NOT EXISTS portfolio_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT,
+  before_image TEXT,
+  after_image TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Um "chamado" é a negociação/serviço entre um cliente e um prestador
+CREATE TABLE IF NOT EXISTS jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES users(id),
+  provider_id INTEGER NOT NULL REFERENCES users(id),
+  category_id INTEGER REFERENCES categories(id),
+  title TEXT NOT NULL,
+  description TEXT,
+  status TEXT NOT NULL DEFAULT 'negociacao'
+    CHECK (status IN ('negociacao','em_andamento','aguardando_confirmacao','concluido','cancelado')),
+  agreed_scope TEXT,
+  agreed_price_cents INTEGER,
+  address_shared INTEGER NOT NULL DEFAULT 0,
+  completion_photo TEXT,
+  completion_note TEXT,
+  completion_requested_at TEXT,
+  completed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  sender_id INTEGER REFERENCES users(id),       -- NULL = mensagem do sistema
+  type TEXT NOT NULL CHECK (type IN ('text','image','video','location','proposal','system')),
+  body TEXT,
+  file TEXT,
+  meta TEXT,                                     -- JSON (proposta, localização...)
+  read_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_messages_job ON messages(job_id, id);
+
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL UNIQUE REFERENCES jobs(id),
+  client_id INTEGER NOT NULL REFERENCES users(id),
+  provider_id INTEGER NOT NULL REFERENCES users(id),
+  rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  comment TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  job_id INTEGER REFERENCES jobs(id) ON DELETE CASCADE,
+  message TEXT NOT NULL,
+  link TEXT,
+  read_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at);
+`);
+
+// ---------- Migrações simples ----------
+const userCols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+if (!userCols.includes('deleted_at')) db.exec('ALTER TABLE users ADD COLUMN deleted_at TEXT');
+if (!userCols.includes('password_changed_at')) db.exec('ALTER TABLE users ADD COLUMN password_changed_at INTEGER'); // epoch ms
+
+db.exec('DROP TABLE IF EXISTS password_resets');
+
+// Configurações gerais (chave PIX, valor da taxa...) e taxa de inscrição (paga uma única vez por usuário)
+db.exec(`
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),   -- UNIQUE: uma taxa por usuário
+  amount_cents INTEGER NOT NULL,
+  txid TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'em_analise'
+    CHECK (status IN ('em_analise','aprovado','rejeitado')),
+  receipt_file TEXT,
+  payer_name TEXT,
+  admin_note TEXT,
+  exempt INTEGER NOT NULL DEFAULT 0,
+  submitted_at TEXT NOT NULL DEFAULT (datetime('now')),
+  reviewed_at TEXT,
+  reviewed_by INTEGER REFERENCES users(id)
+);
+`); // recurso de recuperação por e-mail removido
+
+// Categorias padrão (estrutura do sistema, criadas só se a tabela estiver vazia)
+if (!db.prepare('SELECT COUNT(*) AS n FROM categories').get().n) {
+  const ins = db.prepare('INSERT INTO categories (name, slug, icon) VALUES (?,?,?)');
+  for (const c of [
+    ['Pedreiro', 'pedreiro', 'bi-bricks'], ['Eletricista', 'eletricista', 'bi-lightning-charge'],
+    ['Encanador', 'encanador', 'bi-droplet'], ['Pintor', 'pintor', 'bi-paint-bucket'],
+    ['Diarista', 'diarista', 'bi-stars'], ['Jardineiro', 'jardineiro', 'bi-flower1'],
+    ['Montador de móveis', 'montador-de-moveis', 'bi-box-seam'], ['Marido de aluguel', 'marido-de-aluguel', 'bi-tools'],
+    ['Ar-condicionado', 'ar-condicionado', 'bi-snow'], ['Serralheiro', 'serralheiro', 'bi-gear'],
+  ]) ins.run(...c);
+}
+
+// ---------- Helpers ----------
+const one = (sql, ...p) => db.prepare(sql).get(...p);
+const all = (sql, ...p) => db.prepare(sql).all(...p);
+const run = (sql, ...p) => db.prepare(sql).run(...p);
+
+function tx(fn) {
+  db.exec('BEGIN');
+  try { const r = fn(); db.exec('COMMIT'); return r; }
+  catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+function notify(userId, message, link, jobId = null) {
+  run('INSERT INTO notifications (user_id, job_id, message, link) VALUES (?,?,?,?)', userId, jobId, message, link);
+}
+
+function providerStats(providerId) {
+  return one(`SELECT COUNT(*) AS total, ROUND(COALESCE(AVG(rating),0),1) AS avg
+              FROM reviews WHERE provider_id = ?`, providerId);
+}
+
+function providerCategories(providerId) {
+  return all(`SELECT c.* FROM categories c JOIN provider_categories pc ON pc.category_id = c.id
+              WHERE pc.user_id = ? ORDER BY c.name`, providerId);
+}
+
+function providerNeighborhoods(providerId) {
+  return all('SELECT neighborhood FROM provider_neighborhoods WHERE user_id = ? ORDER BY neighborhood', providerId)
+    .map(r => r.neighborhood);
+}
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_id INTEGER REFERENCES users(id),
+  target_user_id INTEGER REFERENCES users(id),
+  action TEXT NOT NULL,
+  details TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_target ON admin_audit(target_user_id, id);
+`);
+
+function audit(adminId, targetUserId, action, details = null) {
+  run('INSERT INTO admin_audit (admin_id, target_user_id, action, details) VALUES (?,?,?,?)',
+    adminId, targetUserId, action, details == null ? null : (typeof details === 'string' ? details : JSON.stringify(details)));
+}
+
+function getSetting(key, fallback = null) {
+  const r = one('SELECT value FROM settings WHERE key = ?', key);
+  return r ? r.value : fallback;
+}
+function setSetting(key, value) {
+  run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+}
+function hasPaidFee(userId) {
+  return Boolean(one(`SELECT 1 FROM payments WHERE user_id = ? AND status = 'aprovado'`, userId));
+}
+
+module.exports = { audit, getSetting, setSetting, hasPaidFee, db, one, all, run, tx, notify, providerStats, providerCategories, providerNeighborhoods };

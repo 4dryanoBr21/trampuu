@@ -1,0 +1,25 @@
+<div class="card provider-card h-100 shadow-sm">
+  <div class="card-body d-flex flex-column">
+    <div class="d-flex gap-3 align-items-center mb-3">
+      <%- include('avatar', { person: p, size: 64 }) %>
+      <div class="min-w-0">
+        <h3 class="h6 mb-1 text-truncate">
+          <a href="/prestador/<%= p.id %>" class="stretched-link text-decoration-none text-body"><%= p.name %></a>
+          <i class="bi bi-patch-check-fill text-primary" title="Identidade verificada"></i>
+        </h3>
+        <div class="small text-body-secondary text-truncate"><%= p.categories %></div>
+        <div class="small">
+          <% if (p.reviews) { %>
+            <%- include('stars', { value: p.rating }) %> <strong><%= p.rating.toFixed(1).replace('.', ',') %></strong>
+            <span class="text-body-secondary">(<%= p.reviews %>)</span>
+          <% } else { %><span class="badge text-bg-light">Novo na plataforma</span><% } %>
+        </div>
+      </div>
+    </div>
+    <% if (p.bio) { %><p class="small text-body-secondary line-clamp-2 mb-3"><%= p.bio %></p><% } %>
+    <div class="mt-auto small d-flex flex-wrap gap-3 text-body-secondary">
+      <span><i class="bi bi-geo-alt"></i> <%= (p.neighborhoods || '').split(', ').slice(0, 3).join(', ') %><%= (p.neighborhoods || '').split(', ').length > 3 ? '…' : '' %></span>
+      <span><i class="bi bi-check2-circle"></i> <%= p.jobs_done %> serviço<%= p.jobs_done === 1 ? '' : 's' %></span>
+    </div>
+  </div>
+</div>

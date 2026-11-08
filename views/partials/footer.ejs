@@ -1,0 +1,16 @@
+</main>
+<footer class="border-top bg-white mt-5 py-4">
+  <div class="container d-flex flex-column flex-md-row justify-content-between gap-2 small text-body-secondary">
+    <div><strong class="text-body"><%= APP_NAME %></strong> · Serviços domésticos com segurança</div>
+    <div class="d-flex gap-3">
+      <span><i class="bi bi-shield-check text-success"></i> Profissionais verificados</span>
+      <span><i class="bi bi-chat-square-text"></i> Chat registrado</span>
+      <span><i class="bi bi-star"></i> Avaliações reais</span>
+    </div>
+  </div>
+</footer>
+<script src="/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="/static/js/app.js"></script>
+<% if (typeof scripts !== 'undefined') { scripts.forEach(s => { %><script src="<%= s %>"></script><% }) } %>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<%- include('../partials/header') %>
+<% const st = user.verification_status; %>
+<div class="container py-4" style="max-width:720px">
+  <h1 class="h3 fw-bold mb-1">Verificação de identidade</h1>
+  <p class="text-body-secondary small mb-4">Verificamos todos os usuários para que clientes e profissionais se encontrem com segurança. Seus documentos são privados e vistos apenas pela nossa equipe.</p>
+
+  <% if (st === 'aprovado') { %>
+    <div class="alert alert-success"><i class="bi bi-patch-check-fill"></i> Sua identidade foi verificada em <%= h.dateBR(user.verified_at, false) %>. CPF: <%= h.maskCPF(user.cpf) %></div>
+  <% } else if (st === 'em_analise') { %>
+    <div class="alert alert-warning"><i class="bi bi-hourglass-split"></i> Documentos recebidos e em análise. Você será notificado assim que concluirmos.</div>
+  <% } %>
+
+  <% if (st === 'aprovado' || st === 'em_analise') { %>
+    <div class="card shadow-sm"><div class="card-body">
+      <h2 class="h6 fw-bold">Documentos enviados</h2>
+      <ul class="list-unstyled mb-0">
+        <li><a href="/arquivos/documento/<%= user.id %>/doc_cpf" target="_blank"><i class="bi bi-file-earmark-person"></i> Documento com CPF</a></li>
+        <li><a href="/arquivos/documento/<%= user.id %>/doc_antecedentes" target="_blank"><i class="bi bi-file-earmark-check"></i> Certidão de antecedentes</a></li>
+        <li><a href="/arquivos/documento/<%= user.id %>/doc_selfie" target="_blank"><i class="bi bi-person-bounding-box"></i> Selfie com documento</a></li>
+      </ul>
+    </div></div>
+  <% } else { %>
+    <% if (st === 'rejeitado') { %><div class="alert alert-danger"><strong>Verificação recusada:</strong> <%= user.verification_note %> Envie novamente.</div><% } %>
+    <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
+    <form method="post" action="/conta/verificacao" enctype="multipart/form-data" class="card shadow-sm"><div class="card-body">
+      <div class="mb-3">
+        <label class="form-label fw-semibold">CPF</label>
+        <input name="cpf" class="form-control" data-mask="cpf" placeholder="000.000.000-00" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label fw-semibold">1. Documento oficial com CPF (RG ou CNH)</label>
+        <input type="file" name="doc_cpf" class="form-control" accept="image/*,application/pdf" required>
+        <div class="form-text">Foto nítida ou PDF, frente e verso visíveis.</div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label fw-semibold">2. Certidão de antecedentes criminais</label>
+        <input type="file" name="doc_antecedentes" class="form-control" accept="image/*,application/pdf" required>
+        <div class="form-text">Emitida gratuitamente no site da Polícia Federal ou da Secretaria de Segurança do seu estado.</div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label fw-semibold">3. Selfie segurando o documento</label>
+        <input type="file" name="doc_selfie" class="form-control" accept="image/*" capture="user" required>
+        <div class="form-text">Rosto e documento devem estar legíveis na mesma foto.</div>
+      </div>
+      <button class="btn btn-primary"><i class="bi bi-upload"></i> Enviar para análise</button>
+    </div></form>
+  <% } %>
+</div>
+<%- include('../partials/footer') %>

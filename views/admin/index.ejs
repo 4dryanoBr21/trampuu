@@ -1,0 +1,57 @@
+<%- include('../partials/header') %>
+<div class="container py-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <h1 class="h3 fw-bold mb-0"><i class="bi bi-shield-lock"></i> Administração</h1>
+    <div class="d-flex gap-2">
+      <a href="/admin/pagamentos" class="btn btn-primary btn-sm position-relative"><i class="bi bi-cash-coin"></i> Pagamentos
+        <% if (counts.pagamentos_pendentes) { %><span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger"><%= counts.pagamentos_pendentes %></span><% } %></a>
+      <a href="/admin/usuarios" class="btn btn-outline-primary btn-sm"><i class="bi bi-people"></i> Usuários</a>
+      <a href="/admin/pix" class="btn btn-outline-primary btn-sm"><i class="bi bi-qr-code"></i> Configurar PIX</a>
+    </div>
+  </div>
+  <% if (!pixReady) { %>
+    <div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> Nenhuma chave PIX configurada: novos usuários não conseguem pagar a taxa de inscrição. <a href="/admin/pix" class="alert-link">Configurar agora</a></div>
+  <% } %>
+  <% if (counts.pagamentos_pendentes) { %>
+    <div class="alert alert-info"><i class="bi bi-cash-coin"></i> <%= counts.pagamentos_pendentes %> comprovante(s) de taxa aguardando validação. <a href="/admin/pagamentos" class="alert-link">Validar</a></div>
+  <% } %>
+  <div class="row g-3 mb-4">
+    <% [['Clientes', counts.clientes, 'bi-people'], ['Profissionais', counts.prestadores, 'bi-tools'], ['Chamados', counts.chamados, 'bi-chat-dots'],
+        ['Concluídos', counts.concluidos, 'bi-check2-circle'], ['Taxas recebidas', h.money(counts.arrecadado), 'bi-cash-stack']].forEach(c => { %>
+      <div class="col-6 col-md"><div class="card shadow-sm"><div class="card-body">
+        <i class="bi <%= c[2] %> text-primary"></i><div class="fs-4 fw-bold"><%= c[1] %></div><div class="small text-body-secondary"><%= c[0] %></div>
+      </div></div></div>
+    <% }) %>
+  </div>
+  <div class="card shadow-sm mb-4"><div class="card-body">
+    <h2 class="h5 fw-bold">Verificações pendentes <span class="badge text-bg-warning"><%= pending.length %></span></h2>
+    <% if (!pending.length) { %><p class="text-body-secondary mb-0">Nenhum documento aguardando análise.</p><% } %>
+    <div class="list-group list-group-flush">
+      <% pending.forEach(u => { %>
+        <a href="/admin/verificacao/<%= u.id %>" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+          <span><strong><%= u.name %></strong> <span class="badge text-bg-light border"><%= u.role %></span><br><small class="text-body-secondary"><%= u.email %></small></span>
+          <span class="btn btn-sm btn-primary">Analisar</span>
+        </a>
+      <% }) %>
+    </div>
+  </div></div>
+  <div class="card shadow-sm"><div class="card-body">
+    <div class="d-flex justify-content-between align-items-center"><h2 class="h5 fw-bold">Usuários recentes</h2><a href="/admin/usuarios" class="small">Ver todos / buscar</a></div>
+    <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Nome</th><th>Tipo</th><th>E-mail</th><th>Taxa</th><th>Verificação</th><th>Cadastro</th></tr></thead>
+      <tbody>
+        <% users.forEach(u => { %>
+          <tr>
+            <td><a href="/admin/usuarios/<%= u.id %>"><%= u.name %></a></td><td><%= u.role %></td><td><%= u.email %></td>
+            <td><% const fs_ = { aprovado: ['success','Paga'], em_analise: ['warning','Em análise'], rejeitado: ['danger','Recusada'] }[u.fee_status] || ['secondary','Pendente']; %>
+              <span class="badge text-bg-<%= fs_[0] %>"><%= fs_[1] %></span>
+              <% if (u.fee_status !== 'aprovado') { %><form method="post" action="/admin/usuarios/<%= u.id %>/isentar" class="d-inline" onsubmit="return confirm('Isentar <%= u.name %> da taxa?')"><button class="btn btn-link btn-sm p-0 ms-1">isentar</button></form><% } %></td>
+            <td><span class="badge text-bg-<%= h.VERIFICATION[u.verification_status].color %>"><%= h.VERIFICATION[u.verification_status].label %></span></td>
+            <td class="small"><%= h.dateBR(u.created_at, false) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table></div>
+  </div></div>
+</div>
+<%- include('../partials/footer') %>

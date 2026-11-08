@@ -1,0 +1,45 @@
+<%- include('../partials/header') %>
+<div class="container py-5" style="max-width:640px">
+  <h1 class="h3 fw-bold text-danger mb-3"><i class="bi bi-exclamation-triangle"></i> Excluir conta</h1>
+
+  <div class="card shadow-sm mb-4"><div class="card-body">
+    <h2 class="h6 fw-bold">O que acontece ao excluir</h2>
+    <ul class="small mb-0">
+      <li>Seus dados pessoais são apagados: nome, telefone, endereço, CPF e foto.</li>
+      <li>Seus documentos de verificação e os arquivos que você enviou no chat são removidos.</li>
+      <% if (user.role === 'prestador') { %>
+        <li>Seu perfil público, portfólio, áreas de atuação e bairros saem da plataforma imediatamente.</li>
+      <% } %>
+      <li>Negociações em aberto são encerradas e a outra parte é avisada.</li>
+      <li>Chamados concluídos e avaliações continuam no histórico da outra parte, aparecendo como <em>“Usuário removido”</em>.</li>
+      <li>Seu e-mail fica livre para um novo cadastro. <strong>A exclusão não pode ser desfeita.</strong></li>
+    </ul>
+  </div></div>
+
+  <% if (blockers.length) { %>
+    <div class="alert alert-warning">
+      <strong>Ainda não é possível excluir sua conta:</strong>
+      <ul class="mb-0 mt-1">
+        <% blockers.forEach(b => { %><li><% if (b.link) { %><a href="<%= b.link %>"><%= b.text %></a><% } else { %><%= b.text %><% } %></li><% }) %>
+      </ul>
+      <% if (user.role !== 'admin') { %><div class="small mt-2">Conclua ou resolva esses serviços primeiro: isso protege você e a outra parte.</div><% } %>
+    </div>
+  <% } else { %>
+    <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
+    <form method="post" action="/conta/excluir" class="card border-danger shadow-sm"><div class="card-body">
+      <div class="mb-3">
+        <label class="form-label">Confirme sua senha</label>
+        <input type="password" name="password" class="form-control" required autocomplete="current-password">
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Digite <strong>EXCLUIR</strong> para confirmar</label>
+        <input name="confirm" class="form-control" required autocomplete="off" pattern="[Ee][Xx][Cc][Ll][Uu][Ii][Rr]">
+      </div>
+      <div class="d-flex gap-2">
+        <a href="/conta/perfil" class="btn btn-light flex-grow-1">Cancelar</a>
+        <button class="btn btn-danger flex-grow-1"><i class="bi bi-trash"></i> Excluir minha conta definitivamente</button>
+      </div>
+    </div></form>
+  <% } %>
+</div>
+<%- include('../partials/footer') %>
