@@ -5,7 +5,10 @@
     <div class="msg <%= mine ? 'msg-mine' : 'msg-theirs' %>" data-id="<%= m.id %>">
       <div class="msg-bubble <%= m.type === 'proposal' ? 'msg-proposal' : '' %> <%= m.type === 'location' ? 'msg-location' : '' %>">
         <% if (!mine) { %><div class="msg-author"><%= m.sender_name %></div><% } %>
-        <% if (m.type === 'text') { %>
+        <% if (m.type === 'text' && m.meta && m.meta.kind === 'progress') { const ps = h.PROGRESS_STAGES[m.meta.stage]; %>
+          <div class="small fw-semibold text-primary mb-1"><i class="bi <%= ps ? ps.icon : 'bi-hammer' %>"></i> Andamento: <%= ps ? ps.label : 'atualização' %></div>
+          <% if (!ps || m.body !== ps.label) { %><div class="msg-text"><%= m.body %></div><% } %>
+        <% } else if (m.type === 'text') { %>
           <div class="msg-text"><%= m.body %></div>
         <% } else if (m.type === 'image') { %>
           <a href="/arquivos/mensagem/<%= m.id %>" data-lightbox="Imagem enviada por <%= m.sender_name %>"><img src="/arquivos/mensagem/<%= m.id %>" class="msg-media" alt="Imagem" loading="lazy"></a>
@@ -24,16 +27,26 @@
           <% if (m.body) { %><div class="msg-text mt-2"><%= m.body %></div><% } %>
         <% } else if (m.type === 'proposal') { const st = m.meta.status; %>
           <div class="d-flex justify-content-between align-items-center mb-2">
-            <span class="fw-bold"><i class="bi bi-file-earmark-text"></i> Proposta</span>
+            <span class="fw-bold"><i class="bi bi-file-earmark-text"></i> Valor do serviço</span>
             <span class="badge text-bg-<%= { pendente: 'warning', aceita: 'success', recusada: 'danger', substituida: 'secondary' }[st] %>"><%= { pendente: 'Aguardando resposta', aceita: 'Aceita', recusada: 'Recusada', substituida: 'Substituída' }[st] %></span>
           </div>
-          <div class="fs-4 fw-bold text-primary"><%= h.money(m.meta.price_cents) %></div>
+          <% const pb = h.priceBreakdown(m.meta.price_cents); %>
+          <% if (job.isProvider) { %>
+            <div class="fs-4 fw-bold text-primary"><%= h.money(pb.service) %></div>
+            <div class="small text-body-secondary mb-1">Você recebe o valor integral. O cliente paga <%= h.money(pb.total) %> (com <%= h.FEE_PERCENT %>% de taxa da plataforma).</div>
+          <% } else { %>
+            <table class="table table-sm table-borderless small mb-1 msg-price">
+              <tr><td class="ps-0">Serviço</td><td class="text-end pe-0"><%= h.money(pb.service) %></td></tr>
+              <tr><td class="ps-0">Taxa da plataforma (<%= h.FEE_PERCENT %>%)</td><td class="text-end pe-0"><%= h.money(pb.fee) %></td></tr>
+              <tr class="fw-bold border-top"><td class="ps-0">Total a pagar</td><td class="text-end pe-0 fs-5 text-primary"><%= h.money(pb.total) %></td></tr>
+            </table>
+          <% } %>
           <% if (m.meta.deadline) { %><div class="small text-body-secondary mb-1"><i class="bi bi-calendar-event"></i> <%= m.meta.deadline %></div><% } %>
           <div class="msg-text small"><%= m.body %></div>
           <% if (st === 'pendente' && job.isClient && job.status === 'negociacao') { %>
             <div class="d-flex gap-2 mt-3">
               <form method="post" action="/chamados/<%= job.id %>/proposta/<%= m.id %>/aceitar" class="flex-grow-1"
-                    data-confirm="Aceitar a proposta de <%= h.money(m.meta.price_cents) %>?"><button class="btn btn-success btn-sm w-100"><i class="bi bi-check-lg"></i> Aceitar</button></form>
+                    data-confirm="Aceitar o valor? Você pagará <%= h.money(pb.total) %> via PIX (serviço <%= h.money(pb.service) %> + taxa <%= h.money(pb.fee) %>). O valor fica retido na plataforma até você aprovar o serviço."><button class="btn btn-success btn-sm w-100"><i class="bi bi-check-lg"></i> Aceitar</button></form>
               <form method="post" action="/chamados/<%= job.id %>/proposta/<%= m.id %>/recusar" class="flex-grow-1"><button class="btn btn-outline-danger btn-sm w-100">Recusar</button></form>
             </div>
           <% } %>

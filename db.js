@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   title TEXT NOT NULL,
   description TEXT,
   status TEXT NOT NULL DEFAULT 'negociacao'
-    CHECK (status IN ('negociacao','em_andamento','aguardando_confirmacao','concluido','cancelado')),
+    CHECK (status IN ('negociacao','aguardando_pagamento','em_andamento','aguardando_confirmacao','concluido','cancelado')),
   agreed_scope TEXT,
   agreed_price_cents INTEGER,
   address_shared INTEGER NOT NULL DEFAULT 0,
@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   completion_note TEXT,
   completion_requested_at TEXT,
   completed_at TEXT,
+  progress_stage TEXT,
+  progress_updated_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -123,30 +125,93 @@ CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read
 const userCols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
 if (!userCols.includes('deleted_at')) db.exec('ALTER TABLE users ADD COLUMN deleted_at TEXT');
 if (!userCols.includes('password_changed_at')) db.exec('ALTER TABLE users ADD COLUMN password_changed_at INTEGER'); // epoch ms
+// Chave PIX do profissional (para onde o valor do serviço é repassado)
+if (!userCols.includes('pix_key_type')) db.exec('ALTER TABLE users ADD COLUMN pix_key_type TEXT');
+if (!userCols.includes('pix_key')) db.exec('ALTER TABLE users ADD COLUMN pix_key TEXT');
+if (!userCols.includes('pix_holder')) db.exec('ALTER TABLE users ADD COLUMN pix_holder TEXT');
+if (!userCols.includes('pix_updated_at')) db.exec('ALTER TABLE users ADD COLUMN pix_updated_at TEXT');
+
+// Bancos antigos: a restrição CHECK de jobs.status não conhece 'aguardando_pagamento' (SQLite não altera
+// CHECK com ALTER TABLE): a tabela é recriada preservando os dados e os ids.
+const jobsSql = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'jobs'`).get().sql;
+if (!jobsSql.includes('aguardando_pagamento')) {
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TABLE jobs_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      client_id INTEGER NOT NULL REFERENCES users(id),
+      provider_id INTEGER NOT NULL REFERENCES users(id),
+      category_id INTEGER REFERENCES categories(id),
+      title TEXT NOT NULL,
+      description TEXT,
+      status TEXT NOT NULL DEFAULT 'negociacao'
+        CHECK (status IN ('negociacao','aguardando_pagamento','em_andamento','aguardando_confirmacao','concluido','cancelado')),
+      agreed_scope TEXT,
+      agreed_price_cents INTEGER,
+      address_shared INTEGER NOT NULL DEFAULT 0,
+      completion_photo TEXT,
+      completion_note TEXT,
+      completion_requested_at TEXT,
+      completed_at TEXT,
+      progress_stage TEXT,
+      progress_updated_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`);
+    const cols = ['id', 'client_id', 'provider_id', 'category_id', 'title', 'description', 'status', 'agreed_scope',
+      'agreed_price_cents', 'address_shared', 'completion_photo', 'completion_note', 'completion_requested_at',
+      'completed_at', 'created_at', 'updated_at'].join(', ');
+    db.exec(`INSERT INTO jobs_new (${cols}) SELECT ${cols} FROM jobs`);
+    db.exec('DROP TABLE jobs');
+    db.exec('ALTER TABLE jobs_new RENAME TO jobs');
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
 
 db.exec('DROP TABLE IF EXISTS password_resets');
 
-// Configurações gerais (chave PIX, valor da taxa...) e taxa de inscrição (paga uma única vez por usuário)
+// Configurações gerais (chave PIX da plataforma...)
+// A antiga tabela "payments" (taxa de inscrição) não é mais usada; em bancos antigos ela fica só como histórico.
 db.exec(`
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT
 );
-CREATE TABLE IF NOT EXISTS payments (
+
+-- Pagamento de um serviço (custódia): o cliente paga serviço + taxa da plataforma, o valor fica retido
+-- e, após a aprovação do cliente, é repassado à chave PIX do profissional.
+CREATE TABLE IF NOT EXISTS job_payments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),   -- UNIQUE: uma taxa por usuário
-  amount_cents INTEGER NOT NULL,
+  job_id INTEGER NOT NULL UNIQUE REFERENCES jobs(id),       -- UNIQUE: um pagamento por chamado
+  client_id INTEGER NOT NULL REFERENCES users(id),
+  provider_id INTEGER NOT NULL REFERENCES users(id),
+  service_cents INTEGER NOT NULL CHECK (service_cents > 0), -- valor do profissional
+  fee_cents INTEGER NOT NULL CHECK (fee_cents >= 0),        -- taxa da plataforma
+  total_cents INTEGER NOT NULL CHECK (total_cents = service_cents + fee_cents),
   txid TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'em_analise'
-    CHECK (status IN ('em_analise','aprovado','rejeitado')),
-  receipt_file TEXT,
+  status TEXT NOT NULL DEFAULT 'aguardando_pagamento'
+    CHECK (status IN ('aguardando_pagamento','em_analise','rejeitado','retido','liberado','repassado','estornado','cancelado')),
+  receipt_file TEXT,               -- comprovante do cliente
   payer_name TEXT,
   admin_note TEXT,
-  exempt INTEGER NOT NULL DEFAULT 0,
-  submitted_at TEXT NOT NULL DEFAULT (datetime('now')),
-  reviewed_at TEXT,
+  payout_pix_type TEXT,            -- chave do profissional no momento da liberação
+  payout_pix_key TEXT,
+  payout_pix_holder TEXT,
+  payout_receipt_file TEXT,        -- comprovante do repasse (admin)
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  submitted_at TEXT,
+  confirmed_at TEXT,
+  released_at TEXT,
+  paid_out_at TEXT,
   reviewed_by INTEGER REFERENCES users(id)
 );
+CREATE INDEX IF NOT EXISTS idx_job_payments_status ON job_payments(status);
 `); // recurso de recuperação por e-mail removido
 
 // Categorias padrão (estrutura do sistema, criadas só se a tabela estiver vazia)
@@ -215,9 +280,6 @@ function getSetting(key, fallback = null) {
 function setSetting(key, value) {
   run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
 }
-function hasPaidFee(userId) {
-  return Boolean(one(`SELECT 1 FROM payments WHERE user_id = ? AND status = 'aprovado'`, userId));
-}
 
 // ---------- Sessões persistentes (sobrevivem a deploys/reinícios) ----------
 db.exec(`
@@ -243,4 +305,4 @@ CREATE INDEX IF NOT EXISTS idx_jobs_provider ON jobs(provider_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_reviews_provider ON reviews(provider_id);
 `);
 
-module.exports = { DATA_DIR, audit, getSetting, setSetting, hasPaidFee, db, one, all, run, tx, notify, providerStats, providerCategories, providerNeighborhoods };
+module.exports = { DATA_DIR, audit, getSetting, setSetting, db, one, all, run, tx, notify, providerStats, providerCategories, providerNeighborhoods };

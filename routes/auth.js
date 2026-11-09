@@ -70,9 +70,13 @@ router.post('/cadastro', (req, res, next) => {
     if (err) return next(err);
     req.session.userId = Number(info.lastInsertRowid);
     req.session.authAt = Date.now();
+    if (role === 'cliente') {
+      flash(req, 'success', 'Conta criada! Encontre um profissional e solicite seu orçamento.');
+      return res.redirect(returnTo || '/buscar');
+    }
     req.session.afterOnboarding = returnTo;
-    flash(req, 'success', 'Conta criada! Para liberar o acesso, pague a taxa única de inscrição via PIX.');
-    res.redirect('/conta/pagamento');
+    flash(req, 'success', 'Conta criada! Complete seu perfil, cadastre sua chave PIX e envie seus documentos.');
+    res.redirect('/conta/perfil');
   });
 });
 

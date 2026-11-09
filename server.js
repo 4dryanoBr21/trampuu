@@ -2,7 +2,7 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const session = require('express-session');
-const { db, one, all, hasPaidFee } = require('./db');
+const { db, one, all } = require('./db');
 const SQLiteStore = require('./lib/session-store');
 const h = require('./lib/helpers');
 
@@ -95,7 +95,6 @@ app.use((req, res, next) => {
   // sessão aberta antes da última troca de senha é encerrada
   if (req.user?.password_changed_at && (req.session.authAt || 0) < req.user.password_changed_at) req.user = null;
   if (req.session.userId && !req.user) delete req.session.userId;
-  if (req.user) req.user.paid = req.user.role === 'admin' || hasPaidFee(req.user.id);
   res.locals.user = req.user;
   res.locals.flash = req.session.flash;
   delete req.session.flash;
@@ -105,20 +104,6 @@ app.use((req, res, next) => {
     ? one('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', req.user.id).n
     : 0;
   res.locals.allCategories = all('SELECT * FROM categories ORDER BY name');
-  next();
-});
-
-// Taxa de inscrição: até o pagamento ser validado pelo admin, as áreas internas ficam bloqueadas
-// O roteamento do Express não diferencia maiúsculas/minúsculas (/CONTA/painel cai em /conta/painel),
-// então o caminho é normalizado antes da checagem para impedir o desvio do bloqueio.
-const FEE_ALLOWED = ['/conta/pagamento', '/conta/excluir', '/conta/senha'];
-app.use((req, res, next) => {
-  if (!req.user || req.user.paid) return next();
-  const p = req.path.toLowerCase().replace(/\/{2,}/g, '/');
-  if (/^\/(conta|chamados)(\/|$)/.test(p) && !FEE_ALLOWED.some(a => p === a || p.startsWith(a + '/'))) {
-    if (req.method === 'GET') return res.redirect('/conta/pagamento');
-    return res.status(402).render('error', { title: 'Taxa pendente', message: 'Pague a taxa de inscrição para liberar esta função.' });
-  }
   next();
 });
 

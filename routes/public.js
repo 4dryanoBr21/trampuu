@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { one, all, hasPaidFee, providerStats, providerCategories, providerNeighborhoods } = require('../db');
+const { one, all, providerStats, providerCategories, providerNeighborhoods } = require('../db');
 
 // Consulta base: apenas prestadores verificados e com perfil mínimo completo
 const PROVIDER_SELECT = `
@@ -11,14 +11,13 @@ const PROVIDER_SELECT = `
   FROM users u
   LEFT JOIN (SELECT provider_id, ROUND(AVG(rating),1) AS avg, COUNT(*) AS total FROM reviews GROUP BY provider_id) r
          ON r.provider_id = u.id
-  WHERE u.role = 'prestador' AND u.verification_status = 'aprovado'
-    AND EXISTS (SELECT 1 FROM payments pay WHERE pay.user_id = u.id AND pay.status = 'aprovado')
+  WHERE u.role = 'prestador' AND u.verification_status = 'aprovado' AND u.deleted_at IS NULL
     AND EXISTS (SELECT 1 FROM provider_categories WHERE user_id = u.id)`;
 
 router.get('/', (req, res) => {
   const categories = all(`
     SELECT c.*, (SELECT COUNT(*) FROM provider_categories pc JOIN users u ON u.id = pc.user_id
-                 WHERE pc.category_id = c.id AND u.verification_status = 'aprovado' AND EXISTS (SELECT 1 FROM payments pay WHERE pay.user_id = u.id AND pay.status = 'aprovado')) AS providers
+                 WHERE pc.category_id = c.id AND u.role = 'prestador' AND u.verification_status = 'aprovado' AND u.deleted_at IS NULL) AS providers
     FROM categories c ORDER BY providers DESC, c.name`);
   const featured = all(`${PROVIDER_SELECT} ORDER BY rating DESC, reviews DESC LIMIT 6`);
   const latestReviews = all(`
@@ -73,7 +72,7 @@ router.get('/prestador/:id', (req, res) => {
   const provider = one(`SELECT * FROM users WHERE id = ? AND role = 'prestador' AND deleted_at IS NULL`, req.params.id);
   const isOwner = req.user && provider && req.user.id === provider.id;
   const isAdmin = req.user?.role === 'admin';
-  const visible = provider && provider.verification_status === 'aprovado' && hasPaidFee(provider.id);
+  const visible = provider && provider.verification_status === 'aprovado';
   if (!provider || (!visible && !isOwner && !isAdmin)) {
     return res.status(404).render('error', { title: 'Profissional não encontrado', message: 'Este perfil não existe ou ainda não foi verificado.' });
   }

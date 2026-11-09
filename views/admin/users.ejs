@@ -14,10 +14,10 @@
   </form>
   <div class="card shadow-sm"><div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
-      <thead class="table-light"><tr><th>#</th><th>Nome</th><th>Tipo</th><th>E-mail</th><th>Telefone</th><th>Taxa</th><th>Verificação</th><th>Cadastro</th></tr></thead>
+      <thead class="table-light"><tr><th>#</th><th>Nome</th><th>Tipo</th><th>E-mail</th><th>Telefone</th><th>Chave PIX</th><th>Verificação</th><th>Cadastro</th></tr></thead>
       <tbody>
         <% if (!users.length) { %><tr><td colspan="8" class="text-center text-body-secondary py-4">Nenhum usuário encontrado.</td></tr><% } %>
-        <% users.forEach(u => { const fs_ = u.role === 'admin' ? ['light','—'] : ({ aprovado: ['success','Paga'], em_analise: ['warning','Em análise'], rejeitado: ['danger','Recusada'] }[u.fee_status] || ['secondary','Pendente']); %>
+        <% users.forEach(u => { const fs_ = u.role !== 'prestador' ? ['light','—'] : u.pix_key ? ['success','Cadastrada'] : ['secondary','Pendente']; %>
           <tr style="cursor:pointer" data-href="/admin/usuarios/<%= u.id %>">
             <td class="text-body-secondary small"><%= u.id %></td>
             <td><a href="/admin/usuarios/<%= u.id %>" class="fw-semibold text-decoration-none"><%= u.name %></a></td>

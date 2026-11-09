@@ -28,11 +28,18 @@ router.get('/conclusao/:jobId', (req, res) => {
   send(res, j.completion_photo);
 });
 
-// Comprovante da taxa: dono ou admin
+// Comprovante do pagamento de um serviço: cliente que pagou ou admin
 router.get('/pagamento/:id', (req, res) => {
-  const p = one('SELECT user_id, receipt_file FROM payments WHERE id = ?', req.params.id);
-  if (!p || (p.user_id !== req.user.id && req.user.role !== 'admin')) return res.sendStatus(404);
+  const p = one('SELECT client_id, receipt_file FROM job_payments WHERE id = ?', req.params.id);
+  if (!p || (p.client_id !== req.user.id && req.user.role !== 'admin')) return res.sendStatus(404);
   send(res, p.receipt_file);
+});
+
+// Comprovante do repasse ao profissional: profissional ou admin
+router.get('/repasse/:id', (req, res) => {
+  const p = one('SELECT provider_id, payout_receipt_file FROM job_payments WHERE id = ?', req.params.id);
+  if (!p || (p.provider_id !== req.user.id && req.user.role !== 'admin')) return res.sendStatus(404);
+  send(res, p.payout_receipt_file);
 });
 
 // Documentos de verificação: apenas o próprio usuário ou admin

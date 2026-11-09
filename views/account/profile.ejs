@@ -17,7 +17,7 @@
       <div class="row g-3">
         <div class="col-md-6"><label class="form-label">Nome completo</label><% const nameLocked = ['em_analise', 'aprovado'].includes(user.verification_status); %><input name="name" class="form-control" value="<%= user.name %>" maxlength="120" required <%= nameLocked ? 'readonly' : '' %>><% if (nameLocked) { %><div class="form-text">Após a verificação, o nome só pode ser alterado pelo suporte.</div><% } %></div>
         <div class="col-md-6"><label class="form-label">E-mail</label><input class="form-control" value="<%= user.email %>" disabled></div>
-        <div class="col-md-6"><label class="form-label">Telefone (WhatsApp)</label><input name="phone" class="form-control" data-mask="phone" value="<%= user.phone || '' %>" placeholder="(11) 91234-5678" required></div>
+        <div class="col-md-6"><label class="form-label">Telefone (WhatsApp)</label><input name="phone" class="form-control" data-mask="phone" value="<%= user.phone || '' %>" placeholder="(11) 91234-5678" <%= isPro ? 'required' : '' %>></div>
         <% if (isPro) { %>
           <div class="col-md-6"><label class="form-label">Anos de experiência</label><input type="number" min="0" max="70" name="years_experience" class="form-control" value="<%= user.years_experience || '' %>"></div>
           <div class="col-12"><label class="form-label">Sobre você</label><textarea name="bio" class="form-control" rows="4" maxlength="1500" placeholder="Conte sua experiência, especialidades e como trabalha."><%= user.bio || '' %></textarea></div>
@@ -43,7 +43,7 @@
 
     <div class="card shadow-sm mb-4"><div class="card-body">
       <h2 class="h6 fw-bold mb-1">Endereço <%= isPro ? '(base de atendimento)' : 'do imóvel' %></h2>
-      <p class="small text-body-secondary">Digite o CEP para preencher automaticamente.</p>
+      <p class="small text-body-secondary"><%= isPro ? '' : 'Opcional: usado só quando você quiser enviar a localização ao profissional. ' %>Digite o CEP para preencher automaticamente.</p>
       <div class="row g-3">
         <div class="col-md-3"><label class="form-label">CEP</label><input name="cep" class="form-control" data-mask="cep" data-cep value="<%= user.cep || '' %>" placeholder="00000-000"></div>
         <div class="col-md-7"><label class="form-label">Rua</label><input name="street" class="form-control" value="<%= user.street || '' %>"></div>

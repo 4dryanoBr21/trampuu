@@ -1,8 +1,10 @@
 const router = require('express').Router();
 const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
 const { one, all, run, tx, notify, providerCategories } = require('../db');
 const h = require('../lib/helpers');
+const pix = require('../lib/pix');
 
 router.use(h.requireAuth);
 
@@ -13,7 +15,7 @@ function loadJob(req, res) {
            cl.name AS client_name, cl.avatar AS client_avatar, cl.neighborhood AS client_neighborhood,
            cl.city AS client_city, cl.state AS client_state, cl.verification_status AS client_verification,
            pr.name AS provider_name, pr.avatar AS provider_avatar, pr.phone AS provider_phone,
-           pr.verification_status AS provider_verification
+           pr.verification_status AS provider_verification, (pr.pix_key IS NOT NULL) AS provider_has_pix
     FROM jobs j JOIN users cl ON cl.id = j.client_id JOIN users pr ON pr.id = j.provider_id
     LEFT JOIN categories c ON c.id = j.category_id WHERE j.id = ?`, req.params.id);
   const allowed = job && (job.client_id === req.user.id || job.provider_id === req.user.id || req.user.role === 'admin');
@@ -24,6 +26,7 @@ function loadJob(req, res) {
   job.isClient = job.client_id === req.user.id;
   job.isProvider = job.provider_id === req.user.id;
   job.otherId = job.isClient ? job.provider_id : job.client_id;
+  job.payment = one('SELECT * FROM job_payments WHERE job_id = ?', job.id) || null;
   return job;
 }
 
@@ -42,7 +45,9 @@ function notifyMessage(job, fromUser) {
 
 function stateKey(job) {
   const proposals = one(`SELECT GROUP_CONCAT(id || ':' || meta) AS k FROM messages WHERE job_id = ? AND type = 'proposal'`, job.id).k || '';
-  return crypto.createHash('sha1').update(`${job.status}|${job.address_shared}|${proposals}`).digest('hex').slice(0, 16);
+  return crypto.createHash('sha1')
+    .update(`${job.status}|${job.address_shared}|${job.payment?.status || ''}|${job.progress_stage || ''}|${proposals}`)
+    .digest('hex').slice(0, 16);
 }
 
 function renderMessages(req, messages, job) {
@@ -62,7 +67,10 @@ function markRead(job, userId) {
   run(`UPDATE notifications SET read_at = datetime('now') WHERE job_id = ? AND user_id = ? AND read_at IS NULL`, job.id, userId);
 }
 
-const isOpen = job => ['negociacao', 'em_andamento', 'aguardando_confirmacao'].includes(job.status);
+const isOpen = job => ['negociacao', 'aguardando_pagamento', 'em_andamento', 'aguardando_confirmacao'].includes(job.status);
+const notifyAdmins = (msg, link) => {
+  for (const a of all(`SELECT id FROM users WHERE role = 'admin' AND deleted_at IS NULL`)) notify(a.id, msg, link);
+};
 const wantsJson = req => req.xhr || req.get('accept')?.includes('application/json');
 
 function done(req, res, job, type, msg) {
@@ -76,17 +84,11 @@ function removeUploaded(files) {
 }
 
 // ---------- Novo chamado (cliente → prestador) ----------
+// Clientes não precisam completar perfil nem enviar documentos para contatar um profissional.
 function clientGate(req, res, next) {
   if (req.user.role !== 'cliente') {
     h.flash(req, 'warning', 'Apenas contas de cliente podem solicitar serviços.');
     return res.redirect(h.backUrl(req, '/'));
-  }
-  const pending = h.pendingRequirements(req.user);
-  if (pending.length) {
-    req.session.afterOnboarding = req.originalUrl.startsWith('/chamados/novo') ? req.originalUrl : null;
-    h.flash(req, 'warning', 'Por segurança, conclua seu cadastro antes de contatar um profissional: '
-      + pending.map(p => p.label.toLowerCase()).join(', ') + '.');
-    return res.redirect('/conta/painel');
   }
   next();
 }
@@ -103,15 +105,13 @@ router.get('/novo', clientGate, (req, res) => {
     h.flash(req, 'info', 'Você já tem uma negociação aberta com este profissional. Continue por aqui.');
     return res.redirect(`/chamados/${existing.id}`);
   }
-  const provider = one(`SELECT * FROM users WHERE id = ? AND role = 'prestador' AND verification_status = 'aprovado'
-    AND EXISTS (SELECT 1 FROM payments WHERE user_id = users.id AND status = 'aprovado')`, req.query.prestador);
+  const provider = one(`SELECT * FROM users WHERE id = ? AND role = 'prestador' AND verification_status = 'aprovado' AND deleted_at IS NULL`, req.query.prestador);
   if (!provider) return res.status(404).render('error', { title: 'Profissional não encontrado', message: 'Selecione um profissional verificado.' });
   res.render('jobs/new', { title: 'Solicitar orçamento', provider, categories: providerCategories(provider.id), errors: [], values: {} });
 });
 
 router.post('/novo', clientGate, h.uploadChatMedia.array('media', 6), (req, res) => {
-  const provider = one(`SELECT * FROM users WHERE id = ? AND role = 'prestador' AND verification_status = 'aprovado'
-    AND EXISTS (SELECT 1 FROM payments WHERE user_id = users.id AND status = 'aprovado')`, req.body.provider_id);
+  const provider = one(`SELECT * FROM users WHERE id = ? AND role = 'prestador' AND verification_status = 'aprovado' AND deleted_at IS NULL`, req.body.provider_id);
   if (!provider) { removeUploaded(req.files); return res.redirect('/buscar'); }
   const existing = openNegotiation(req.user.id, provider.id);
   if (existing) {
@@ -140,7 +140,8 @@ router.post('/novo', clientGate, h.uploadChatMedia.array('media', 6), (req, res)
     const info = run('INSERT INTO jobs (client_id, provider_id, category_id, title, description) VALUES (?,?,?,?,?)',
       req.user.id, provider.id, categoryId, title, description);
     const id = Number(info.lastInsertRowid);
-    addMessage(id, null, 'system', `Chamado aberto por ${req.user.name}. Bairro do serviço: ${req.user.neighborhood} – ${req.user.city}/${req.user.state}.`);
+    const where = [req.user.neighborhood, req.user.city && req.user.state ? `${req.user.city}/${req.user.state}` : req.user.city].filter(Boolean).join(' – ');
+    addMessage(id, null, 'system', `Chamado aberto por ${req.user.name}.${where ? ` Bairro do serviço: ${where}.` : ''}`);
     addMessage(id, req.user.id, 'text', description);
     for (const f of req.files || []) addMessage(id, req.user.id, f.mimetype.startsWith('video/') ? 'video' : 'image', null, f.filename);
     notify(provider.id, `Novo cliente interessado: ${req.user.name} quer um orçamento para "${title}"`, `/chamados/${id}`, id);
@@ -158,8 +159,12 @@ router.get('/:id', async (req, res, next) => {
     if (job.isClient || job.isProvider) markRead(job, req.user.id);
     const messages = fetchMessages(job.id);
     const review = one('SELECT * FROM reviews WHERE job_id = ?', job.id);
+    const pay = job.payment;
+    const charge = job.isClient && job.status === 'aguardando_pagamento' && pay && ['aguardando_pagamento', 'rejeitado'].includes(pay.status)
+      ? await pix.chargeInfo({ amountCents: pay.total_cents, txid: pay.txid, description: `Servico ${req.app.locals.APP_NAME}` })
+      : null;
     res.render('jobs/show', {
-      title: job.title, job, review,
+      title: job.title, job, review, charge,
       messagesHtml: await renderMessages(req, messages, job),
       lastId: messages.length ? messages[messages.length - 1].id : 0,
       stateKey: stateKey(job),
@@ -206,7 +211,10 @@ router.post('/:id/localizacao', (req, res) => {
   if (!job) return;
   if (!job.isClient || !isOpen(job)) return done(req, res, job, 'danger', 'Ação não permitida.');
   const u = req.user;
-  const address = `${u.street}, ${u.number}${u.complement ? ' – ' + u.complement : ''} – ${u.neighborhood}, ${u.city}/${u.state} – CEP ${u.cep}`;
+  if (!['street', 'number', 'neighborhood', 'city', 'state'].every(f => u[f])) {
+    return done(req, res, job, 'danger', 'Cadastre seu endereço em "Meu perfil" para compartilhar a localização.');
+  }
+  const address = `${u.street}, ${u.number}${u.complement ? ' – ' + u.complement : ''} – ${u.neighborhood}, ${u.city}/${u.state}${u.cep ? ' – CEP ' + u.cep : ''}`;
   const lat = Number(req.body.lat), lng = Number(req.body.lng);
   const meta = { address };
   if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng)) {
@@ -221,11 +229,13 @@ router.post('/:id/localizacao', (req, res) => {
   done(req, res, job, 'success', 'Localização compartilhada com o profissional.');
 });
 
-// Proposta de escopo e valor (prestador → cliente)
+// Valor do serviço (prestador → cliente). O cliente vê o valor + a taxa da plataforma.
+// Só quem tem chave PIX cadastrada pode cobrar: é para ela que o valor será repassado.
 router.post('/:id/proposta', (req, res) => {
   const job = loadJob(req, res);
   if (!job) return;
   if (!job.isProvider || job.status !== 'negociacao') return done(req, res, job, 'danger', 'Só é possível enviar proposta durante a negociação.');
+  if (!req.user.pix_key) return done(req, res, job, 'danger', 'Cadastre sua chave PIX (menu "Recebimentos PIX") antes de informar o valor do serviço.');
   const scope = h.str(req.body.scope, 2000).trim();
   const priceCents = h.parseMoney(req.body.price);
   const deadline = h.str(req.body.deadline, 120).trim();
@@ -238,7 +248,7 @@ router.post('/:id/proposta', (req, res) => {
     }
     addMessage(job.id, req.user.id, 'proposal', scope, null, { price_cents: priceCents, deadline, status: 'pendente' });
   });
-  notify(job.client_id, `${req.user.name} enviou uma proposta de ${h.money(priceCents)} para "${job.title}"`, `/chamados/${job.id}`, job.id);
+  notify(job.client_id, `${req.user.name} informou o valor de ${h.money(priceCents)} para "${job.title}" (total com taxa: ${h.money(h.priceBreakdown(priceCents).total)})`, `/chamados/${job.id}`, job.id);
   done(req, res, job, 'success', 'Proposta enviada ao cliente.');
 });
 
@@ -254,14 +264,24 @@ router.post('/:id/proposta/:msgId/aceitar', (req, res) => {
   if (!job) return;
   const p = job.isClient && job.status === 'negociacao' && loadProposal(job, req.params.msgId);
   if (!p) return done(req, res, job, 'danger', 'Proposta indisponível.');
-  tx(() => {
+  // o valor e a taxa vêm da proposta registrada no servidor, nunca do formulário
+  const b = h.priceBreakdown(p.meta.price_cents);
+  const accepted = tx(() => {
+    // condicional: dois aceites simultâneos não criam dois pagamentos
+    const ch = run(`UPDATE jobs SET status = 'aguardando_pagamento', agreed_scope = ?, agreed_price_cents = ? WHERE id = ? AND status = 'negociacao'`,
+      p.body, b.service, job.id).changes;
+    if (!ch) return false;
     p.meta.status = 'aceita';
     run('UPDATE messages SET meta = ? WHERE id = ?', JSON.stringify(p.meta), p.id);
-    run(`UPDATE jobs SET status = 'em_andamento', agreed_scope = ?, agreed_price_cents = ? WHERE id = ?`, p.body, p.meta.price_cents, job.id);
-    addMessage(job.id, null, 'system', `${req.user.name} aceitou a proposta de ${h.money(p.meta.price_cents)}. Serviço acordado!`);
+    run(`INSERT INTO job_payments (job_id, client_id, provider_id, service_cents, fee_cents, total_cents, txid) VALUES (?,?,?,?,?,?,?)`,
+      job.id, job.client_id, job.provider_id, b.service, b.fee, b.total, pix.txidFor(job.id));
+    addMessage(job.id, null, 'system', `${req.user.name} aceitou o valor de ${h.money(b.service)}. Total a pagar: ${h.money(b.total)} `
+      + `(inclui ${h.FEE_PERCENT}% de taxa da plataforma). O pagamento fica retido na plataforma até o cliente aprovar o serviço.`);
+    return true;
   });
-  notify(job.provider_id, `${req.user.name} aceitou sua proposta para "${job.title}"`, `/chamados/${job.id}`, job.id);
-  done(req, res, job, 'success', 'Proposta aceita! Combine os detalhes finais pelo chat.');
+  if (!accepted) return done(req, res, job, 'danger', 'Proposta indisponível.');
+  notify(job.provider_id, `${req.user.name} aceitou o valor de "${job.title}". Aguardando o pagamento.`, `/chamados/${job.id}`, job.id);
+  done(req, res, job, 'success', `Valor aceito! Pague ${h.money(b.total)} via PIX para o profissional começar.`);
 });
 
 router.post('/:id/proposta/:msgId/recusar', (req, res) => {
@@ -276,6 +296,50 @@ router.post('/:id/proposta/:msgId/recusar', (req, res) => {
   });
   notifyMessage(job, req.user);
   done(req, res, job, 'info', 'Proposta recusada. Você pode continuar negociando.');
+});
+
+// Cliente envia o comprovante do PIX (valor do serviço + taxa) — o valor fica retido na plataforma
+router.post('/:id/pagamento', h.uploadDocs.single('receipt'), (req, res) => {
+  const discard = () => removeUploaded(req.file);
+  const job = loadJob(req, res);
+  if (!job) return discard();
+  const pay = job.payment;
+  if (!job.isClient || job.status !== 'aguardando_pagamento' || !pay || !['aguardando_pagamento', 'rejeitado'].includes(pay.status)) {
+    discard();
+    return done(req, res, job, 'danger', 'Não há pagamento pendente neste chamado.');
+  }
+  if (!pix.pixConfig().ready) { discard(); return done(req, res, job, 'danger', 'O pagamento está temporariamente indisponível. Tente mais tarde.'); }
+  const payerName = h.str(req.body.payer_name, 120).trim();
+  if (!req.file) return done(req, res, job, 'danger', 'Envie o comprovante do PIX (imagem ou PDF).');
+  if (payerName.length < 3) { discard(); return done(req, res, job, 'danger', 'Informe o nome de quem fez o PIX (como aparece no comprovante).'); }
+  const old = pay.receipt_file;
+  tx(() => {
+    run(`UPDATE job_payments SET status = 'em_analise', receipt_file = ?, payer_name = ?, admin_note = NULL,
+         submitted_at = datetime('now') WHERE id = ?`, req.file.filename, payerName, pay.id);
+    addMessage(job.id, null, 'system', `${req.user.name} enviou o comprovante de pagamento de ${h.money(pay.total_cents)}. A plataforma está confirmando o recebimento.`);
+  });
+  if (old) fs.rm(path.join(h.PRIVATE_DIR, old), { force: true }, () => {});
+  notifyAdmins(`Pagamento de ${h.money(pay.total_cents)} do chamado #${job.id} aguardando confirmação`, '/admin/pagamentos');
+  notify(job.provider_id, `${req.user.name} enviou o pagamento de "${job.title}". Aguarde a confirmação da plataforma para iniciar.`, `/chamados/${job.id}`, job.id);
+  done(req, res, job, 'success', 'Comprovante enviado! Assim que confirmarmos o recebimento, o profissional será avisado para começar.');
+});
+
+// Prestador atualiza o andamento do serviço (etapa + observação + fotos opcionais)
+router.post('/:id/andamento', h.uploadChatMedia.array('media', 6), (req, res) => {
+  const job = loadJob(req, res);
+  if (!job) return removeUploaded(req.files);
+  if (!job.isProvider || job.status !== 'em_andamento') { removeUploaded(req.files); return done(req, res, job, 'danger', 'Ação não permitida.'); }
+  const stage = h.str(req.body.stage, 40);
+  const st = h.PROGRESS_STAGES[stage];
+  if (!st) { removeUploaded(req.files); return done(req, res, job, 'danger', 'Escolha a etapa atual do serviço.'); }
+  const note = h.str(req.body.note, 1000).trim();
+  tx(() => {
+    run(`UPDATE jobs SET progress_stage = ?, progress_updated_at = datetime('now') WHERE id = ?`, stage, job.id);
+    addMessage(job.id, req.user.id, 'text', note || st.label, null, { kind: 'progress', stage });
+    for (const f of req.files || []) addMessage(job.id, req.user.id, f.mimetype.startsWith('video/') ? 'video' : 'image', null, f.filename);
+  });
+  notify(job.client_id, `Atualização em "${job.title}": ${st.label}`, `/chamados/${job.id}`, job.id);
+  done(req, res, job, 'success', 'Andamento atualizado. O cliente foi avisado.');
 });
 
 // Prestador marca o serviço como concluído (com foto do resultado)
@@ -305,10 +369,28 @@ router.post('/:id/confirmar', (req, res) => {
   if (!job.isClient || job.status !== 'aguardando_confirmacao') return done(req, res, job, 'danger', 'Ação não permitida.');
   tx(() => {
     run(`UPDATE jobs SET status = 'concluido', completed_at = datetime('now') WHERE id = ?`, job.id);
-    addMessage(job.id, null, 'system', `${req.user.name} confirmou que o serviço foi concluído. Obrigado!`);
+    addMessage(job.id, null, 'system', `${req.user.name} aprovou o serviço. Próximo passo: liberar o pagamento ao profissional.`);
   });
-  notify(job.provider_id, `${req.user.name} confirmou a conclusão de "${job.title}"`, `/chamados/${job.id}`, job.id);
-  h.flash(req, 'success', 'Serviço concluído! Que tal avaliar o profissional?');
+  notify(job.provider_id, `${req.user.name} aprovou o serviço "${job.title}". Aguardando a liberação do pagamento.`, `/chamados/${job.id}`, job.id);
+  h.flash(req, 'success', 'Serviço aprovado! Agora libere o pagamento ao profissional.');
+  res.redirect(`/chamados/${job.id}#liberar`);
+});
+
+// Cliente libera o pagamento retido para a chave PIX do profissional
+router.post('/:id/liberar', (req, res) => {
+  const job = loadJob(req, res);
+  if (!job) return;
+  const pay = job.payment;
+  if (!job.isClient || job.status !== 'concluido' || pay?.status !== 'retido') return done(req, res, job, 'danger', 'Não há pagamento retido para liberar.');
+  const provider = one('SELECT pix_key_type, pix_key, pix_holder FROM users WHERE id = ?', job.provider_id);
+  const changed = tx(() => run(`UPDATE job_payments SET status = 'liberado', released_at = datetime('now'),
+       payout_pix_type = ?, payout_pix_key = ?, payout_pix_holder = ? WHERE id = ? AND status = 'retido'`,
+    provider?.pix_key_type || null, provider?.pix_key || null, provider?.pix_holder || null, pay.id).changes);
+  if (!changed) return done(req, res, job, 'danger', 'Não há pagamento retido para liberar.');
+  addMessage(job.id, null, 'system', `${req.user.name} liberou o pagamento de ${h.money(pay.service_cents)} ao profissional. O repasse via PIX está em processamento.`);
+  notify(job.provider_id, `${req.user.name} liberou o pagamento de ${h.money(pay.service_cents)} por "${job.title}". O repasse para sua chave PIX está em processamento.`, '/conta/pix', job.id);
+  notifyAdmins(`Repasse de ${h.money(pay.service_cents)} liberado no chamado #${job.id}`, '/admin/pagamentos?status=liberado');
+  h.flash(req, 'success', 'Pagamento liberado! Que tal avaliar o profissional?');
   res.redirect(`/chamados/${job.id}#avaliar`);
 });
 
@@ -331,9 +413,13 @@ router.post('/:id/ajustes', (req, res) => {
 router.post('/:id/cancelar', (req, res) => {
   const job = loadJob(req, res);
   if (!job) return;
-  if (!(job.isClient || job.isProvider) || job.status !== 'negociacao') return done(req, res, job, 'danger', 'Só é possível cancelar durante a negociação.');
+  // antes do pagamento ser enviado o chamado pode ser encerrado; depois disso, só o suporte (estorno)
+  const cancellable = job.status === 'negociacao'
+    || (job.status === 'aguardando_pagamento' && ['aguardando_pagamento', 'rejeitado'].includes(job.payment?.status));
+  if (!(job.isClient || job.isProvider) || !cancellable) return done(req, res, job, 'danger', 'Só é possível cancelar antes do envio do pagamento.');
   tx(() => {
     run(`UPDATE jobs SET status = 'cancelado' WHERE id = ?`, job.id);
+    if (job.payment) run(`UPDATE job_payments SET status = 'cancelado' WHERE id = ?`, job.payment.id);
     addMessage(job.id, null, 'system', `${req.user.name} encerrou a negociação.`);
   });
   notify(job.otherId, `${req.user.name} encerrou a negociação de "${job.title}"`, `/chamados/${job.id}`, job.id);

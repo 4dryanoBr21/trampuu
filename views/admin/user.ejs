@@ -1,6 +1,5 @@
 <%- include('../partials/header') %>
-<% const v = values; const isPro = target.role === 'prestador'; const isSelf = target.id === user.id;
-   const feeMap = { aprovado: ['success','Paga'], em_analise: ['warning','Em análise'], rejeitado: ['danger','Recusada'] }; %>
+<% const v = values; const isPro = target.role === 'prestador'; const isSelf = target.id === user.id; %>
 <div class="container py-4">
   <a href="/admin/usuarios" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Usuários</a>
   <div class="d-flex flex-wrap align-items-center gap-3 mt-2 mb-4">
@@ -85,14 +84,19 @@
     <div class="col-lg-4">
       <div class="card shadow-sm mb-3"><div class="card-body small">
         <h2 class="h6 fw-bold">Resumo</h2>
-        <div class="mb-1"><strong>Taxa:</strong>
-          <% if (target.role === 'admin') { %>—<% } else if (payment) { const f = feeMap[payment.status]; %>
-            <span class="badge text-bg-<%= f[0] %>"><%= f[1] %></span> <%= payment.exempt ? '(isento)' : h.money(payment.amount_cents) %>
-          <% } else { %><span class="badge text-bg-secondary">Pendente</span><% } %>
-          <% if (target.role !== 'admin' && payment?.status !== 'aprovado') { %>
-            <form method="post" action="/admin/usuarios/<%= target.id %>/isentar" class="d-inline" data-confirm="Isentar este usuário da taxa?"><button class="btn btn-link btn-sm p-0 ms-1">isentar</button></form>
-          <% } %>
-        </div>
+        <% if (isPro) { %>
+          <div class="mb-1"><strong>Chave PIX:</strong>
+            <% if (target.pix_key) { %><span class="font-monospace"><%= target.pix_key %></span> (<%= target.pix_holder %>)<% } else { %><span class="badge text-bg-secondary">Não cadastrada</span><% } %>
+          </div>
+        <% } %>
+        <% if (payments.length) { %>
+          <div class="mt-2"><strong>Pagamentos</strong></div>
+          <ul class="list-unstyled mb-2">
+            <% payments.forEach(p => { const ps = h.PAYMENT_STATUS[p.status]; %>
+              <li><a href="/chamados/<%= p.job_id %>">#<%= p.job_id %></a> · <%= h.money(p.total_cents) %> <span class="badge text-bg-<%= ps.color %>"><%= ps.label %></span></li>
+            <% }) %>
+          </ul>
+        <% } %>
         <div class="mb-1"><strong>Verificação:</strong> <span class="badge text-bg-<%= h.VERIFICATION[target.verification_status].color %>"><%= h.VERIFICATION[target.verification_status].label %></span></div>
         <% if (jobs.length) { %>
           <div class="mt-2"><strong>Chamados recentes</strong></div>

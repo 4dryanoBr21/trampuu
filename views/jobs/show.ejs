@@ -1,6 +1,9 @@
 <%- include('../partials/header', { title }) %>
 <% const st = h.JOB_STATUS[job.status];
-   const open = ['negociacao','em_andamento','aguardando_confirmacao'].includes(job.status);
+   const open = ['negociacao','aguardando_pagamento','em_andamento','aguardando_confirmacao'].includes(job.status);
+   const pay = job.payment;
+   const ps = pay ? h.PAYMENT_STATUS[pay.status] : null;
+   const clientWhere = [job.client_neighborhood, job.client_city].filter(Boolean).join(' – ');
    const participant = job.isClient || job.isProvider;
    const other = job.isClient
      ? { name: job.provider_name, avatar: job.provider_avatar, verified: job.provider_verification === 'aprovado', role: 'Profissional' }
@@ -13,12 +16,13 @@
   </div>
 
   <!-- Etapas -->
-  <% const steps = ['negociacao','em_andamento','aguardando_confirmacao','concluido'];
-     const idx = steps.indexOf(job.status); %>
+  <% const stepLabels = ['Negociação','Pagamento','Em andamento','Finalizado pelo profissional','Aprovado','Pagamento liberado'];
+     let idx = ['negociacao','aguardando_pagamento','em_andamento','aguardando_confirmacao'].indexOf(job.status);
+     if (job.status === 'concluido') idx = pay && pay.status === 'retido' ? 5 : stepLabels.length; %>
   <% if (job.status !== 'cancelado') { %>
   <div class="job-steps mb-4">
-    <% ['Negociação','Acordado','Finalizado pelo profissional','Confirmado'].forEach((label, i) => { %>
-      <div class="job-step <%= i < idx || job.status === 'concluido' ? 'done' : i === idx ? 'current' : '' %>"><span><%= i + 1 %></span><small><%= label %></small></div>
+    <% stepLabels.forEach((label, i) => { %>
+      <div class="job-step <%= i < idx ? 'done' : i === idx ? 'current' : '' %>"><span><%= i + 1 %></span><small><%= label %></small></div>
     <% }) %>
   </div>
   <% } %>
@@ -30,7 +34,7 @@
           <%- include('../partials/avatar', { person: other, size: 40 }) %>
           <div class="flex-grow-1">
             <div class="fw-semibold"><%= other.name %> <% if (other.verified) { %><i class="bi bi-patch-check-fill text-primary" title="Identidade verificada"></i><% } %></div>
-            <div class="small text-body-secondary"><%= other.role %><%= job.isClient ? '' : ' · ' + job.client_neighborhood + ' – ' + job.client_city %></div>
+            <div class="small text-body-secondary"><%= other.role %><%= job.isClient || !clientWhere ? '' : ' · ' + clientWhere %></div>
           </div>
           <span class="small text-success d-none d-md-inline"><i class="bi bi-shield-lock"></i> Chat seguro e registrado</span>
         </div>
@@ -62,28 +66,78 @@
         <h2 class="h6 fw-bold mb-3">Próximo passo</h2>
 
         <% if (job.status === 'negociacao' && job.isProvider) { %>
-          <p class="small text-body-secondary">Analise as fotos, tire dúvidas e envie uma proposta com escopo e valor.</p>
-          <button class="btn btn-primary w-100 mb-2" data-bs-toggle="modal" data-bs-target="#m-proposal"><i class="bi bi-file-earmark-text"></i> Enviar proposta</button>
+          <% if (user.pix_key) { %>
+            <p class="small text-body-secondary">Tire as dúvidas pelo chat. Quando o cliente concordar com o preço, informe o valor do serviço aqui.</p>
+            <button class="btn btn-primary w-100 mb-2" data-bs-toggle="modal" data-bs-target="#m-proposal"><i class="bi bi-cash-coin"></i> Informar valor do serviço</button>
+          <% } else { %>
+            <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle"></i> Para informar o valor do serviço, cadastre a chave PIX onde você vai receber.</div>
+            <a href="/conta/pix" class="btn btn-primary w-100 mb-2"><i class="bi bi-qr-code"></i> Cadastrar chave PIX</a>
+          <% } %>
         <% } %>
         <% if (job.status === 'negociacao' && job.isClient) { %>
-          <p class="small text-body-secondary">Negocie pelo chat. Quando o profissional enviar uma proposta, você poderá aceitá-la aqui.</p>
+          <p class="small text-body-secondary">Pergunte o valor pelo chat. Quando o profissional informar o valor do serviço, você verá o total com a taxa da plataforma (<%= h.FEE_PERCENT %>%) e poderá aceitar aqui.</p>
+        <% } %>
+
+        <% if (job.status === 'aguardando_pagamento' && pay) { %>
+          <table class="table table-sm small mb-2">
+            <tr><td class="ps-0">Serviço</td><td class="text-end pe-0"><%= h.money(pay.service_cents) %></td></tr>
+            <tr><td class="ps-0">Taxa da plataforma (<%= h.FEE_PERCENT %>%)</td><td class="text-end pe-0"><%= h.money(pay.fee_cents) %></td></tr>
+            <tr class="fw-bold"><td class="ps-0">Total</td><td class="text-end pe-0 text-primary fs-6"><%= h.money(pay.total_cents) %></td></tr>
+          </table>
+          <% if (job.isClient && charge) { %>
+            <% if (pay.status === 'rejeitado') { %><div class="alert alert-danger small"><strong>Pagamento não confirmado:</strong> <%= pay.admin_note %> Envie o comprovante novamente.</div><% } %>
+            <% if (!charge.ready) { %>
+              <div class="alert alert-warning small mb-2"><i class="bi bi-tools"></i> O pagamento está temporariamente indisponível. Tente novamente mais tarde.</div>
+            <% } else { %>
+              <p class="small text-body-secondary mb-2"><i class="bi bi-safe"></i> O valor fica <strong>retido na plataforma</strong> e só é repassado ao profissional quando você aprovar o serviço e liberar o pagamento.</p>
+              <div class="text-center">
+                <img src="<%= charge.qr %>" alt="QR Code PIX" class="img-fluid border rounded p-2 bg-white" style="max-width:200px">
+              </div>
+              <label class="form-label small fw-semibold mt-2">PIX Copia e Cola</label>
+              <div class="input-group input-group-sm mb-2">
+                <input id="pix-code" class="form-control font-monospace" value="<%= charge.code %>" readonly>
+                <button class="btn btn-primary" type="button" data-copy="#pix-code"><i class="bi bi-clipboard"></i></button>
+              </div>
+              <div class="small text-body-secondary mb-3">Recebedor: <%= charge.name %> · Identificador: <span class="font-monospace"><%= charge.txid %></span></div>
+              <form method="post" action="/chamados/<%= job.id %>/pagamento" enctype="multipart/form-data">
+                <div class="fw-semibold small mb-1">Já pagou? Envie o comprovante</div>
+                <input name="payer_name" class="form-control form-control-sm mb-2" value="<%= user.name %>" required maxlength="120" placeholder="Nome de quem fez o PIX">
+                <input type="file" name="receipt" class="form-control form-control-sm mb-2" accept="image/*,application/pdf" required>
+                <button class="btn btn-success w-100 mb-2"><i class="bi bi-send"></i> Enviar comprovante</button>
+              </form>
+            <% } %>
+          <% } else if (job.isClient && pay.status === 'em_analise') { %>
+            <div class="alert alert-warning small mb-2"><i class="bi bi-hourglass-split"></i> Comprovante enviado em <%= h.dateBR(pay.submitted_at) %>. Estamos confirmando o recebimento.
+              <a href="/arquivos/pagamento/<%= pay.id %>" target="_blank" class="alert-link">Ver comprovante</a></div>
+          <% } else if (job.isProvider) { %>
+            <p class="small text-body-secondary mb-2"><i class="bi bi-hourglass-split"></i>
+              <%= pay.status === 'em_analise' ? 'O cliente enviou o pagamento. Assim que a plataforma confirmar, você será avisado para iniciar.' : 'Aguardando o cliente pagar. Não inicie o serviço antes da confirmação do pagamento.' %></p>
+          <% } %>
         <% } %>
 
         <% if (job.isClient && open && !job.address_shared) { %>
-          <button class="btn btn-outline-primary w-100 mb-2" data-bs-toggle="modal" data-bs-target="#m-location"><i class="bi bi-geo-alt"></i> Compartilhar localização do imóvel</button>
+          <% if (clientUser && ['street','number','neighborhood','city','state'].every(f => clientUser[f])) { %>
+            <button class="btn btn-outline-primary w-100 mb-2" data-bs-toggle="modal" data-bs-target="#m-location"><i class="bi bi-geo-alt"></i> Compartilhar localização do imóvel</button>
+          <% } else { %>
+            <a href="/conta/perfil" class="btn btn-outline-secondary w-100 mb-2"><i class="bi bi-geo-alt"></i> Cadastrar endereço para compartilhar a localização</a>
+          <% } %>
         <% } %>
         <% if (job.address_shared) { %>
           <div class="small text-success mb-2"><i class="bi bi-geo-alt-fill"></i> Localização exata compartilhada no chat.</div>
-        <% } else if (job.isProvider && open) { %>
-          <div class="small text-body-secondary mb-2"><i class="bi bi-geo-alt"></i> Bairro: <strong><%= job.client_neighborhood %></strong> – <%= job.client_city %>/<%= job.client_state %>. O endereço exato será enviado pelo cliente.</div>
+        <% } else if (job.isProvider && open && clientWhere) { %>
+          <div class="small text-body-secondary mb-2"><i class="bi bi-geo-alt"></i> Bairro: <strong><%= clientWhere %></strong><%= job.client_state ? '/' + job.client_state : '' %>. O endereço exato será enviado pelo cliente.</div>
         <% } %>
 
-        <% if (job.status === 'em_andamento' && job.isProvider) { %>
-          <p class="small text-body-secondary">Terminou? Limpe a área de trabalho, tire uma foto do resultado e marque como concluído.</p>
-          <button class="btn btn-success w-100" data-bs-toggle="modal" data-bs-target="#m-complete"><i class="bi bi-check2-square"></i> Marcar Serviço como Concluído</button>
-        <% } %>
-        <% if (job.status === 'em_andamento' && job.isClient) { %>
-          <p class="small text-body-secondary mb-0"><i class="bi bi-hammer"></i> Serviço acordado. Quando o profissional finalizar, você será avisado para inspecionar.</p>
+        <% if (job.status === 'em_andamento') { const stage = h.PROGRESS_STAGES[job.progress_stage]; %>
+          <div class="small mb-2"><i class="bi bi-safe text-primary"></i> Pagamento confirmado e retido na plataforma.</div>
+          <% if (stage) { %><div class="small mb-2"><strong>Etapa atual:</strong> <i class="bi <%= stage.icon %>"></i> <%= stage.label %> <span class="text-body-secondary">(<%= h.dateBR(job.progress_updated_at) %>)</span></div><% } %>
+          <% if (job.isProvider) { %>
+            <button class="btn btn-outline-primary w-100 mb-2" data-bs-toggle="modal" data-bs-target="#m-progress"><i class="bi bi-arrow-repeat"></i> Atualizar andamento</button>
+            <p class="small text-body-secondary">Terminou? Limpe a área de trabalho, tire uma foto do resultado e marque como concluído.</p>
+            <button class="btn btn-success w-100" data-bs-toggle="modal" data-bs-target="#m-complete"><i class="bi bi-check2-square"></i> Marcar Serviço como Concluído</button>
+          <% } else { %>
+            <p class="small text-body-secondary mb-0"><i class="bi bi-hammer"></i> O profissional vai atualizando o andamento por aqui. Quando finalizar, você será avisado para inspecionar.</p>
+          <% } %>
         <% } %>
 
         <% if (job.status === 'aguardando_confirmacao') { %>
@@ -94,13 +148,29 @@
           <% if (job.completion_note) { %><p class="small fst-italic">“<%= job.completion_note %>”</p><% } %>
           <% if (job.isClient) { %>
             <p class="small text-body-secondary">Inspecione o serviço no local. Está tudo certo?</p>
-            <form method="post" action="/chamados/<%= job.id %>/confirmar" data-confirm="Confirmar que o serviço foi concluído conforme combinado?">
-              <button class="btn btn-success w-100 mb-2"><i class="bi bi-patch-check"></i> Serviço concluído</button>
+            <form method="post" action="/chamados/<%= job.id %>/confirmar" data-confirm="Aprovar o serviço como concluído conforme combinado?">
+              <button class="btn btn-success w-100 mb-2"><i class="bi bi-patch-check"></i> Aprovar serviço</button>
             </form>
             <button class="btn btn-outline-warning w-100" data-bs-toggle="modal" data-bs-target="#m-adjust"><i class="bi bi-arrow-counterclockwise"></i> Pedir ajustes</button>
           <% } else { %>
             <p class="small text-body-secondary mb-0"><i class="bi bi-hourglass-split"></i> Aguardando o cliente inspecionar e confirmar.</p>
           <% } %>
+        <% } %>
+
+        <% if (job.status === 'concluido' && pay && pay.status === 'retido') { %>
+          <% if (job.isClient) { %>
+            <div id="liberar" class="p-3 border border-success rounded mb-3">
+              <p class="small mb-2"><i class="bi bi-safe"></i> Serviço aprovado. Libere o pagamento de <strong><%= h.money(pay.service_cents) %></strong> retido na plataforma para <%= job.provider_name.split(' ')[0] %>.</p>
+              <form method="post" action="/chamados/<%= job.id %>/liberar" data-confirm="Liberar <%= h.money(pay.service_cents) %> para o profissional? Esta ação não pode ser desfeita.">
+                <button class="btn btn-success w-100"><i class="bi bi-unlock"></i> Liberar pagamento</button>
+              </form>
+            </div>
+          <% } else { %>
+            <p class="small text-body-secondary"><i class="bi bi-hourglass-split"></i> Serviço aprovado. Aguardando o cliente liberar o pagamento.</p>
+          <% } %>
+        <% } %>
+        <% if (job.status === 'concluido' && pay && ['liberado','repassado'].includes(pay.status)) { %>
+          <div class="small mb-3 text-<%= ps.color %>"><i class="bi <%= ps.icon %>"></i> <%= ps.label %></div>
         <% } %>
 
         <% if (job.status === 'concluido') { %>
@@ -124,12 +194,12 @@
           <% } %>
         <% } %>
 
-        <% if (job.status === 'negociacao') { %>
+        <% if (job.status === 'negociacao' || (job.status === 'aguardando_pagamento' && pay && ['aguardando_pagamento','rejeitado'].includes(pay.status))) { %>
           <form method="post" action="/chamados/<%= job.id %>/cancelar" data-confirm="Encerrar esta negociação?">
             <button class="btn btn-link btn-sm text-danger w-100 mt-1">Encerrar negociação</button>
           </form>
         <% } %>
-        <% if (job.status === 'cancelado') { %><p class="small text-body-secondary mb-0">Negociação encerrada.</p><% } %>
+        <% if (job.status === 'cancelado') { %><p class="small text-body-secondary mb-0">Negociação encerrada.<%= pay && pay.status === 'estornado' ? ' Pagamento estornado ao cliente.' : '' %></p><% } %>
       </div></div>
       <% } %>
 
@@ -140,7 +210,11 @@
           <dt>Categoria</dt><dd><%= job.category_name %></dd>
           <dt>Aberto em</dt><dd><%= h.dateBR(job.created_at) %></dd>
           <% if (job.agreed_price_cents) { %>
-            <dt>Valor acordado</dt><dd class="fs-5 fw-bold text-primary"><%= h.money(job.agreed_price_cents) %></dd>
+            <dt>Valor do serviço</dt><dd class="fs-5 fw-bold text-primary"><%= h.money(job.agreed_price_cents) %></dd>
+            <% if (pay) { %>
+              <% if (!job.isProvider) { %><dt>Total pago pelo cliente</dt><dd><%= h.money(pay.total_cents) %> <span class="text-body-secondary">(taxa <%= h.money(pay.fee_cents) %>)</span></dd><% } %>
+              <dt>Pagamento</dt><dd><span class="badge text-bg-<%= ps.color %>"><i class="bi <%= ps.icon %>"></i> <%= ps.label %></span></dd>
+            <% } %>
             <dt>Escopo acordado</dt><dd style="white-space:pre-line"><%= job.agreed_scope %></dd>
           <% } %>
           <% if (job.completed_at) { %><dt>Concluído em</dt><dd><%= h.dateBR(job.completed_at) %></dd><% } %>
@@ -155,15 +229,17 @@
 <% if (participant) { %>
 <!-- Modal: proposta -->
 <div class="modal fade" id="m-proposal" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" action="/chamados/<%= job.id %>/proposta">
-  <div class="modal-header"><h5 class="modal-title">Enviar proposta</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-header"><h5 class="modal-title">Informar valor do serviço</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
     <div class="mb-3"><label class="form-label">Escopo do serviço</label><textarea name="scope" class="form-control" rows="4" required minlength="10" placeholder="O que está incluso, materiais, garantia…"></textarea></div>
     <div class="row g-3">
-      <div class="col-6"><label class="form-label">Valor (R$)</label><input name="price" class="form-control" inputmode="decimal" placeholder="350,00" required></div>
+      <div class="col-6"><label class="form-label">Valor do serviço (R$)</label><input name="price" class="form-control" inputmode="decimal" placeholder="350,00" required data-fee-percent="<%= h.FEE_PERCENT %>" data-fee-target="#fee-preview"></div>
       <div class="col-6"><label class="form-label">Prazo / data</label><input name="deadline" class="form-control" placeholder="Sábado, 8h às 12h"></div>
     </div>
+    <div id="fee-preview" class="small text-body-secondary mt-2">Você recebe o valor integral. O cliente paga o valor + <%= h.FEE_PERCENT %>% de taxa da plataforma.</div>
+    <% if (user.pix_key) { %><div class="small text-body-secondary mt-1"><i class="bi bi-qr-code"></i> Repasse para: <span class="font-monospace"><%= user.pix_key %></span> (<a href="/conta/pix">alterar</a>)</div><% } %>
   </div>
-  <div class="modal-footer"><button class="btn btn-primary">Enviar proposta</button></div>
+  <div class="modal-footer"><button class="btn btn-primary">Enviar ao cliente</button></div>
 </form></div></div>
 
 <!-- Modal: localização -->
@@ -188,6 +264,22 @@
   <div class="modal-footer"><button class="btn btn-primary"><i class="bi bi-send"></i> Compartilhar</button></div>
 </form></div></div>
 <% } %>
+
+<!-- Modal: andamento -->
+<div class="modal fade" id="m-progress" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" action="/chamados/<%= job.id %>/andamento" enctype="multipart/form-data">
+  <div class="modal-header"><h5 class="modal-title">Atualizar andamento</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <label class="form-label">Etapa atual</label>
+    <select name="stage" class="form-select mb-3" required>
+      <% Object.entries(h.PROGRESS_STAGES).forEach(([k, st]) => { %><option value="<%= k %>" <%= job.progress_stage === k ? 'selected' : '' %>><%= st.label %></option><% }) %>
+    </select>
+    <label class="form-label">Observação para o cliente (opcional)</label>
+    <textarea name="note" class="form-control mb-3" rows="2" maxlength="1000" placeholder="Ex: chego às 14h; parede já rebocada…"></textarea>
+    <label class="form-label">Fotos ou vídeos (opcional)</label>
+    <input type="file" name="media" class="form-control" accept="image/*,video/*" multiple>
+  </div>
+  <div class="modal-footer"><button class="btn btn-primary"><i class="bi bi-send"></i> Enviar atualização</button></div>
+</form></div></div>
 
 <!-- Modal: concluir -->
 <div class="modal fade" id="m-complete" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" action="/chamados/<%= job.id %>/concluir" enctype="multipart/form-data">

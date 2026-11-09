@@ -2,7 +2,7 @@
 <div class="container py-5" style="max-width:520px">
   <div class="card shadow-sm"><div class="card-body p-4">
     <h1 class="h4 fw-bold mb-1">Criar conta</h1>
-    <p class="text-body-secondary small">Depois você completará seu perfil e enviará os documentos para verificação.</p>
+    <p class="text-body-secondary small">Clientes já podem contratar logo após criar a conta. Profissionais completam o perfil, cadastram a chave PIX e enviam documentos para verificação.</p>
     <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
     <form method="post" action="/cadastro" novalidate>
       <div class="btn-group w-100 mb-3" role="group">
@@ -19,7 +19,7 @@
       </div>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" name="terms" id="terms" <%= values.terms ? 'checked' : '' %>>
-        <label class="form-check-label small" for="terms">Aceito os termos de uso e autorizo a verificação dos meus documentos.</label>
+        <label class="form-check-label small" for="terms">Aceito os termos de uso e a política de privacidade.</label>
       </div>
       <button class="btn btn-primary w-100">Criar conta</button>
     </form>

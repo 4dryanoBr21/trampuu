@@ -1,6 +1,6 @@
 # Trampuu — marketplace de serviços domésticos
 
-Conecta clientes a prestadores de serviço doméstico (pedreiro, eletricista, encanador, diarista…) com verificação de identidade, chat interno, propostas, confirmação de conclusão e avaliações.
+Conecta clientes a prestadores de serviço doméstico (pedreiro, eletricista, encanador, diarista…) com verificação de identidade dos profissionais, chat interno, pagamento via PIX retido na plataforma até a aprovação do cliente, e avaliações.
 
 **Stack:** Node.js 22+ · Express · EJS · Bootstrap 5 + Bootstrap Icons · SQLite nativo (`node:sqlite`) · Multer (uploads)
 
@@ -47,29 +47,34 @@ Variáveis de ambiente opcionais: `PORT`, `HOST` (padrão `127.0.0.1`), `SESSION
 **Cliente**
 1. Busca por texto, categoria, bairro, nota mínima e ordenação (`/buscar`).
 2. Perfil do prestador com portfólio antes/depois, distribuição de notas e avaliações (`/prestador/:id`).
-3. Cadastro → perfil com endereço (autopreenchimento por CEP) → envio de CPF, antecedentes e selfie. Só pode contatar profissionais com documentos **aprovados** e endereço completo.
+3. Cadastro só com nome, e-mail e senha — já pode contatar profissionais (sem documentos, telefone ou endereço obrigatórios).
 4. Abre um chamado com descrição + fotos/vídeos e negocia pelo chat (mensagens, anexos, polling a cada 3 s).
-5. Compartilha a localização exata (endereço do perfil + GPS opcional, com mapa). Antes disso o prestador vê só o bairro.
-6. Aceita/recusa propostas; após o prestador finalizar, inspeciona a foto e clica em **Serviço concluído** (ou pede ajustes).
-7. Avalia com 1–5 estrelas + comentário — aparece no perfil público.
+5. Se quiser, cadastra o endereço no perfil e compartilha a localização exata (com GPS opcional e mapa).
+6. Pergunta o valor pelo chat; quando o profissional informa o valor, vê **serviço + 5% de taxa da plataforma = total** e aceita ou recusa.
+7. Paga o total via PIX (QR Code / Copia e Cola com identificador `SERV00000123`) e envia o comprovante. O valor fica **retido na plataforma**.
+8. Acompanha o andamento; após o prestador finalizar, inspeciona a foto e clica em **Aprovar serviço** (ou pede ajustes).
+9. Clica em **Liberar pagamento** para o valor ir ao profissional e avalia com 1–5 estrelas.
 
 **Prestador**
 1. Cadastro com documentos, foto, áreas de atuação, bairros atendidos e portfólio. Só aparece nas buscas após aprovação.
-2. Recebe notificação de novo cliente interessado (sino com contador).
-3. Conversa, vê fotos e bairro, envia proposta (escopo, valor, prazo).
-4. **Marcar Serviço como Concluído** exige foto do resultado.
-5. Recebe a avaliação e acumula reputação (nota média, nº de serviços).
+2. Cadastra a **chave PIX de recebimento** em `/conta/pix` (CPF, CNPJ, e-mail, telefone ou aleatória + titular; a troca exige senha e fica travada durante um repasse).
+3. Recebe notificação de novo cliente interessado (sino com contador).
+4. Conversa e **informa o valor do serviço** (só com chave PIX cadastrada). Recebe o valor integral; a taxa é paga pelo cliente.
+5. É avisado quando o pagamento é confirmado e só então inicia; **atualiza o andamento** (agendado, a caminho, em execução, aguardando material) com observação e fotos.
+6. **Marcar Serviço como Concluído** exige foto do resultado.
+7. Recebe o repasse na chave PIX após o cliente liberar, e a avaliação.
 
-**Taxa de inscrição via PIX** (paga uma única vez por usuário, mínimo R$ 20,00)
-- O admin configura a chave PIX (CPF, CNPJ, e-mail, telefone ou aleatória), o recebedor, a cidade e o valor em `/admin/pix`, com QR Code de pré-visualização.
-- Depois do cadastro, o usuário vai para `/conta/pagamento`: QR Code + PIX Copia e Cola com valor e identificador (`TAXA00000123`) e envio do comprovante.
-- Até a validação, painel, perfil, documentos e chamados ficam bloqueados (navegar pelo site, trocar senha e excluir conta continuam liberados). Prestadores sem taxa paga não aparecem nas buscas.
-- O admin confere o extrato e confirma ou recusa em `/admin/pagamentos` (o usuário é notificado e, se recusado, reenvia). Também é possível **isentar** um usuário.
-- Comprovantes ficam em `uploads/private`, visíveis só para o dono e o admin.
+**Pagamento por serviço com custódia (PIX)** — taxa da plataforma de 5% sobre o valor do serviço, paga pelo cliente
+- O admin configura a chave PIX da plataforma (que recebe os pagamentos) em `/admin/pix`, com QR Code de pré-visualização.
+- Estados do pagamento: aguardando pagamento → comprovante em análise → **retido** → liberado pelo cliente → **repassado** ao profissional (ou recusado / estornado / cancelado).
+- Em `/admin/pagamentos` o admin confirma ou recusa o recebimento, vê os pagamentos liberados com a chave PIX do profissional (registrada no momento da liberação), faz a transferência e marca como repassado (com comprovante opcional). Em caso de disputa, pode liberar ao profissional ou estornar ao cliente, sempre com motivo registrado.
+- Valores e taxa são sempre calculados no servidor. As transferências são feitas manualmente pelo admin no app do banco (não há integração com um PSP).
+- Comprovantes ficam em `uploads/private`: o do cliente é visível para ele e o admin; o do repasse, para o profissional e o admin.
+- A antiga taxa de inscrição foi removida (bancos antigos são migrados automaticamente na inicialização).
 
-**Exclusão de conta** (`/conta/excluir`, link no fim de "Meu perfil"): exige senha + digitar EXCLUIR. Apaga dados pessoais, documentos, foto, portfólio e mídias enviadas no chat; encerra negociações abertas avisando a outra parte; mantém chamados concluídos e avaliações como "Usuário removido". Fica bloqueada enquanto houver serviço em andamento/aguardando confirmação, e para o último administrador.
+**Exclusão de conta** (`/conta/excluir`, link no fim de "Meu perfil"): exige senha + digitar EXCLUIR. Apaga dados pessoais, documentos, foto, portfólio e mídias enviadas no chat; encerra negociações abertas avisando a outra parte; mantém chamados concluídos e avaliações como "Usuário removido". Fica bloqueada enquanto houver serviço em andamento/aguardando confirmação ou pagamento em análise/retido, e para o último administrador. Registros de pagamento são mantidos.
 
-**Suporte a usuários** (`/admin/usuarios`): busca por nome, e-mail, telefone, CPF ou ID; ficha de cada usuário com edição de dados pessoais, endereço, foto, áreas/bairros (prestador) e status da verificação; geração de senha temporária (exibida uma única vez, encerra as sessões do usuário); isenção da taxa; e exclusão da conta (exige a senha do admin + digitar o e-mail do usuário; se houver chamados em andamento, o admin pode encerrá-los avisando a outra parte). Todas as ações administrativas ficam registradas no **histórico de suporte** da ficha. O admin não exclui a própria conta por ali nem o último administrador.
+**Suporte a usuários** (`/admin/usuarios`): busca por nome, e-mail, telefone, CPF ou ID; ficha de cada usuário com edição de dados pessoais, endereço, foto, áreas/bairros (prestador) e status da verificação; geração de senha temporária (exibida uma única vez, encerra as sessões do usuário); chave PIX e pagamentos do usuário; e exclusão da conta (exige a senha do admin + digitar o e-mail do usuário; se houver chamados em andamento, o admin pode encerrá-los avisando a outra parte). Todas as ações administrativas ficam registradas no **histórico de suporte** da ficha. O admin não exclui a própria conta por ali nem o último administrador.
 
 **Admin** (`/admin`): métricas e análise/aprovação/recusa de documentos com motivo.
 

@@ -96,24 +96,33 @@ async function register(name, role, email, password = 'senha-forte-123') {
   return users[email];
 }
 
-async function pay(u) {
-  const r = await u.client.upload('/conta/pagamento', { payer_name: 'Pagador Teste', receipt: png() });
-  assert.equal(r.status, 302);
-  const p = q('SELECT id FROM payments WHERE user_id = ?', u.id);
-  assert.equal((await admin.post(`/admin/pagamentos/${p.id}`, { decision: 'aprovar' })).status, 302);
+async function setPix(u, key) {
+  const r = await u.client.post('/conta/pix', { key_type: 'cpf', key, holder: 'Titular Teste', password: u.password });
+  assert.equal(r.status, 302, 'cadastro da chave PIX');
 }
 
+// Cliente: só o cadastro (nome, e-mail, senha). Prestador: perfil, chave PIX e documentos aprovados.
 async function onboard(name, role, email, seed) {
   const u = await register(name, role, email);
-  await pay(u);
-  const profile = role === 'prestador'
-    ? { name, phone: '11912345678', categories: '1', neighborhoods: 'Centro, Vila Nova', avatar: png() }
-    : { name, phone: '11912345678', cep: '01001000', street: 'Rua A', number: '10', neighborhood: 'Centro', city: 'São Paulo', state: 'SP' };
+  if (role === 'cliente') {
+    const profile = { name, cep: '01001000', street: 'Rua A', number: '10', neighborhood: 'Centro', city: 'São Paulo', state: 'SP' };
+    assert.equal((await u.client.upload('/conta/perfil', profile)).status, 302);
+    return u;
+  }
+  const profile = { name, phone: '11912345678', categories: '1', neighborhoods: 'Centro, Vila Nova', avatar: png() };
   assert.equal((await u.client.upload('/conta/perfil', profile)).status, 302);
+  await setPix(u, cpf(seed));
   const docs = { cpf: cpf(seed), doc_cpf: png(), doc_antecedentes: pdf(), doc_selfie: png() };
   assert.equal((await u.client.upload('/conta/verificacao', docs)).status, 302);
   assert.equal((await admin.post(`/admin/verificacao/${u.id}`, { decision: 'aprovar' })).status, 302);
   return u;
+}
+
+// Cliente paga o chamado (comprovante) e o admin confirma o recebimento → valor retido, serviço em andamento
+async function payJob(c, id) {
+  assert.equal((await c.client.upload(`/chamados/${id}/pagamento`, { payer_name: 'Pagador Teste', receipt: png() })).status, 302);
+  const p = q('SELECT id FROM job_payments WHERE job_id = ?', id);
+  assert.equal((await admin.post(`/admin/pagamentos/${p.id}/confirmar`, { decision: 'aprovar' })).status, 302);
 }
 
 before(async () => {
@@ -124,7 +133,7 @@ before(async () => {
   await waitForServer();
   db = new DatabaseSync(path.join(ENV.DATA_DIR, 'trampuu.db'));
   assert.equal((await admin.post('/entrar', { email: 'admin@teste.com', password: adminPassword })).status, 302);
-  assert.equal((await admin.post('/admin/pix', { key_type: 'cpf', key: '529.982.247-25', name: 'Recebedor', city: 'Sao Paulo', fee: '25,00' })).status, 302);
+  assert.equal((await admin.post('/admin/pix', { key_type: 'cpf', key: '529.982.247-25', name: 'Recebedor', city: 'Sao Paulo' })).status, 302);
 });
 
 after(() => {
@@ -178,9 +187,9 @@ test('autenticação: sessão nova no login, mensagem genérica e logout', async
   const ok = await c.post('/entrar', { email: u.email, password: u.password });
   assert.equal(ok.status, 302);
   assert.notEqual(c.cookie, 'sid=s%3Afixado.invalido', 'sessão deve ser regenerada (anti session fixation)');
-  assert.equal((await c.get('/conta/pagamento')).status, 200);
+  assert.equal((await c.get('/conta/painel')).status, 200);
   await c.post('/sair');
-  assert.equal((await c.get('/conta/pagamento')).status, 302, 'após sair, sessão não vale mais');
+  assert.equal((await c.get('/conta/painel')).status, 302, 'após sair, sessão não vale mais');
 });
 
 test('força bruta: login bloqueado após tentativas seguidas', async () => {
@@ -217,37 +226,15 @@ test('CSRF: POST de outra origem é bloqueado', async () => {
 });
 
 // =====================================================================
-test('taxa de inscrição: usuário sem pagamento não acessa áreas internas por nenhuma variação de URL', async () => {
-  const u = await register('Sem Pagamento', 'cliente', 'naopagou@teste.com');
-  const c = u.client;
-  for (const url of ['/conta/painel', '/CONTA/painel', '/Conta/Perfil', '/conta//painel', '/chamados/novo?prestador=1', '/CHAMADOS/1', '/conta/painel/', '/conta/verificacao']) {
-    const r = await c.get(url);
-    assert.equal(r.status, 302, url);
-    assert.equal(r.location, '/conta/pagamento', url);
+test('cliente: só o cadastro basta para contatar profissionais; taxa de inscrição não existe mais', async () => {
+  const u = await register('Cliente Rapido', 'cliente', 'rapido@teste.com');
+  for (const url of ['/conta/painel', '/conta/perfil', '/buscar']) {
+    assert.equal((await u.client.get(url)).status, 200, url);
   }
-  for (const url of ['/conta/perfil', '/CONTA/PERFIL', '/chamados/1/mensagens', '/conta/verificacao']) {
-    const r = await c.post(url, { name: 'x' });
-    assert.equal(r.status, 402, 'POST ' + url);
-  }
-  assert.equal((await c.get('/conta/pagamento')).status, 200);
-  assert.equal((await c.get('/conta/senha')).status, 200);
-  assert.equal((await c.get('/conta/pagamentoXYZ')).status, 302, 'prefixo parecido não libera');
-});
-
-test('pagamento: comprovante falso é recusado, reenvio só após recusa e valor vem do servidor', async () => {
-  const u = users['naopagou@teste.com'];
-  const fake = new File([Buffer.from('<html><script>alert(1)</script>')], 'comp.png', { type: 'image/png' });
-  const r = await u.client.upload('/conta/pagamento', { payer_name: 'Fulano', receipt: fake });
-  assert.equal(r.status, 400, 'arquivo que não é imagem/PDF de verdade');
-  assert.equal(q('SELECT COUNT(*) AS n FROM payments WHERE user_id = ?', u.id).n, 0);
-  assert.equal((await u.client.upload('/conta/pagamento', { payer_name: 'Fulano', receipt: pdf(), amount_cents: '1' })).status, 302);
-  const p = q('SELECT * FROM payments WHERE user_id = ?', u.id);
-  assert.equal(p.amount_cents, 2500, 'valor da taxa não pode vir do formulário');
-  assert.equal(p.status, 'em_analise');
-  assert.equal((await u.client.upload('/conta/pagamento', { payer_name: 'Fulano', receipt: png() })).status, 302);
-  assert.equal(q('SELECT receipt_file FROM payments WHERE id = ?', p.id).receipt_file, p.receipt_file, 'reenvio em análise não troca o comprovante');
-  assert.equal((await u.client.post(`/admin/pagamentos/${p.id}`, { decision: 'aprovar' })).status, 403, 'usuário não aprova o próprio pagamento');
-  assert.equal(q('SELECT status FROM payments WHERE id = ?', p.id).status, 'em_analise');
+  assert.equal((await u.client.get('/conta/pagamento')).status, 404, 'rota da taxa de inscrição removida');
+  assert.equal((await u.client.get('/conta/verificacao')).status, 403, 'cliente não envia documentos');
+  assert.equal((await u.client.get('/conta/pix')).status, 403, 'chave PIX é só para profissionais');
+  assert.doesNotMatch((await u.client.get('/conta/painel')).text, /Complete seu cadastro/);
 });
 
 // =====================================================================
@@ -271,19 +258,18 @@ test('perfil: categorias inexistentes e campos repetidos não causam erro 500; n
 });
 
 test('verificação: CPF já usado por outra conta é recusado e documentos aprovados não são reenviados', async () => {
-  const u = await register('Clone de CPF', 'cliente', 'clone@teste.com');
-  await pay(u);
-  const r = await u.client.upload('/conta/verificacao', { cpf: cpf(1), doc_cpf: png(), doc_antecedentes: pdf(), doc_selfie: png() });
+  const u = await register('Clone de CPF', 'prestador', 'clone@teste.com');
+  const r = await u.client.upload('/conta/verificacao', { cpf: cpf(2), doc_cpf: png(), doc_antecedentes: pdf(), doc_selfie: png() });
   assert.equal(r.status, 422);
   const selfiePdf = await u.client.upload('/conta/verificacao', { cpf: cpf(50), doc_cpf: png(), doc_antecedentes: pdf(), doc_selfie: pdf() });
   assert.equal(selfiePdf.status, 422, 'selfie precisa ser imagem');
-  const v = users['cliente1@teste.com'];
+  const v = users['prestador1@teste.com'];
   const before = q('SELECT doc_cpf FROM users WHERE id = ?', v.id).doc_cpf;
   await v.client.upload('/conta/verificacao', { cpf: cpf(51), doc_cpf: png(), doc_antecedentes: pdf(), doc_selfie: png() });
   assert.equal(q('SELECT doc_cpf FROM users WHERE id = ?', v.id).doc_cpf, before);
   assert.throws(() => {
     const w = new DatabaseSync(path.join(ENV.DATA_DIR, 'trampuu.db'));
-    try { w.prepare('UPDATE users SET cpf = ? WHERE id = ?').run(cpf(1), u.id); } finally { w.close(); }
+    try { w.prepare('UPDATE users SET cpf = ? WHERE id = ?').run(cpf(2), u.id); } finally { w.close(); }
   }, /UNIQUE/, 'o banco também garante CPF único');
 });
 
@@ -339,7 +325,6 @@ test('chamado: duplicado é bloqueado e só cliente verificado contata prestador
   assert.equal(asProvider.status, 302);
   assert.equal(q('SELECT COUNT(*) AS n FROM jobs').n, 1, 'prestador não abre chamado');
   const unverified = await register('Prestador Pendente', 'prestador', 'pendente@teste.com');
-  await pay(unverified);
   const r3 = await users['intruso@teste.com'].client.upload('/chamados/novo', { ...form, provider_id: String(unverified.id) });
   assert.equal(r3.location, '/buscar', 'prestador não verificado não recebe chamados');
   assert.equal((await new Client().get(`/prestador/${unverified.id}`)).status, 404, 'perfil não verificado não é público');
@@ -354,7 +339,7 @@ test('chamado: terceiros não leem chat, mensagens nem arquivos (IDOR)', async (
     assert.equal((await who.client.get(`/chamados/${jobId}/mensagens?after=0`)).status, 404);
     assert.equal((await who.client.get(`/arquivos/mensagem/${msgFile.id}`)).status, 404);
     assert.equal((await who.client.get(`/arquivos/conclusao/${jobId}`)).status, 404);
-    for (const action of ['mensagens', 'localizacao', 'proposta', 'confirmar', 'cancelar', 'avaliar', 'ajustes']) {
+    for (const action of ['mensagens', 'localizacao', 'proposta', 'confirmar', 'cancelar', 'avaliar', 'ajustes', 'pagamento', 'andamento', 'liberar']) {
       assert.equal((await who.client.post(`/chamados/${jobId}/${action}`, { body: 'oi', scope: 'escopo grande o bastante', price: '100' })).status, 404, action);
     }
   }
@@ -367,8 +352,8 @@ test('chamado: terceiros não leem chat, mensagens nem arquivos (IDOR)', async (
   assert.equal((await admin.get(`/arquivos/mensagem/${msgFile.id}`)).status, 200);
 });
 
-test('documentos e comprovantes: só o dono e o admin', async () => {
-  const c = users['cliente1@teste.com'];
+test('documentos: só o dono e o admin', async () => {
+  const c = users['prestador1@teste.com'];
   const intruso = users['intruso@teste.com'];
   for (const f of ['doc_cpf', 'doc_antecedentes', 'doc_selfie']) {
     assert.equal((await intruso.client.get(`/arquivos/documento/${c.id}/${f}`)).status, 404);
@@ -376,9 +361,6 @@ test('documentos e comprovantes: só o dono e o admin', async () => {
     assert.equal((await admin.get(`/arquivos/documento/${c.id}/${f}`)).status, 200);
   }
   assert.equal((await c.client.get(`/arquivos/documento/${c.id}/password_hash`)).status, 404, 'campo fora da lista');
-  const pay = q('SELECT id FROM payments WHERE user_id = ?', c.id);
-  assert.equal((await intruso.client.get(`/arquivos/pagamento/${pay.id}`)).status, 404);
-  assert.equal((await c.client.get(`/arquivos/pagamento/${pay.id}`)).status, 200);
 });
 
 test('chamado: máquina de estados respeita quem pode fazer o quê', async () => {
@@ -395,6 +377,11 @@ test('chamado: máquina de estados respeita quem pode fazer o quê', async () =>
     await p.client.post(`/chamados/${jobId}/proposta`, { scope: 'Trocar sifão e vedação completa', price });
   }
   assert.equal(q(`SELECT COUNT(*) AS n FROM messages WHERE job_id = ? AND type = 'proposal'`, jobId).n, 0, 'nenhum valor inválido gerou proposta');
+  // sem chave PIX o prestador não informa valor
+  db.prepare('UPDATE users SET pix_key = NULL WHERE id = ?').run(p.id);
+  await p.client.post(`/chamados/${jobId}/proposta`, { scope: 'Trocar sifão e vedação completa', price: '100' });
+  assert.equal(q(`SELECT COUNT(*) AS n FROM messages WHERE job_id = ? AND type = 'proposal'`, jobId).n, 0, 'proposta exige chave PIX');
+  await setPix(p, cpf(2));
   // proposta "1.500" = R$ 1.500,00
   await p.client.post(`/chamados/${jobId}/proposta`, { scope: 'Trocar sifão e vedação completa', price: '1.500' });
   await p.client.post(`/chamados/${jobId}/proposta`, { scope: 'Trocar sifão, vedação e torneira', price: '1.800,50' });
@@ -410,14 +397,57 @@ test('chamado: máquina de estados respeita quem pode fazer o quê', async () =>
   await c.client.post(`/chamados/${jobId}/avaliar`, { rating: '5' });
   assert.equal(status(), 'negociacao');
   assert.equal(q('SELECT COUNT(*) AS n FROM reviews').n, 0);
-  // aceite
-  await c.client.post(`/chamados/${jobId}/proposta/${props[1].id}/aceitar`);
-  assert.equal(status(), 'em_andamento');
+  // aceite: aguarda pagamento de serviço + 5% (valores calculados no servidor)
+  await c.client.post(`/chamados/${jobId}/proposta/${props[1].id}/aceitar`, { price_cents: '1', total_cents: '1' });
+  assert.equal(status(), 'aguardando_pagamento');
   assert.equal(q('SELECT agreed_price_cents FROM jobs WHERE id = ?', jobId).agreed_price_cents, 180050);
+  const pay = () => q('SELECT * FROM job_payments WHERE job_id = ?', jobId);
+  assert.deepEqual([pay().service_cents, pay().fee_cents, pay().total_cents, pay().status], [180050, 9003, 189053, 'aguardando_pagamento']);
   await c.client.post(`/chamados/${jobId}/proposta/${props[1].id}/aceitar`);
   assert.equal(q(`SELECT COUNT(*) AS n FROM messages WHERE job_id = ? AND type = 'system' AND body LIKE '%aceitou%'`, jobId).n, 1, 'aceite repetido não duplica');
+  assert.equal(q('SELECT COUNT(*) AS n FROM job_payments WHERE job_id = ?', jobId).n, 1);
+  assert.match((await c.client.get(`/chamados/${jobId}`)).text, /1\.890,53/, 'cliente vê o total com a taxa');
+  // nada de executar o serviço antes do pagamento confirmado
+  await p.client.upload(`/chamados/${jobId}/concluir`, { photo: png() });
+  await p.client.upload(`/chamados/${jobId}/andamento`, { stage: 'em_execucao' });
+  assert.equal(status(), 'aguardando_pagamento');
+  // pagamento: só o cliente envia, comprovante falso é recusado
+  await p.client.upload(`/chamados/${jobId}/pagamento`, { payer_name: 'Prestador', receipt: png() });
+  assert.equal(pay().status, 'aguardando_pagamento', 'prestador não envia pagamento');
+  const fake = new File([Buffer.from('<html><script>alert(1)</script>')], 'comp.png', { type: 'image/png' });
+  assert.equal((await c.client.upload(`/chamados/${jobId}/pagamento`, { payer_name: 'Fulano', receipt: fake })).status, 400);
+  assert.equal(pay().status, 'aguardando_pagamento');
+  assert.equal((await c.client.upload(`/chamados/${jobId}/pagamento`, { payer_name: 'Fulano', receipt: pdf(), total_cents: '1' })).status, 302);
+  assert.equal(pay().status, 'em_analise');
+  assert.equal(pay().total_cents, 189053, 'valor não vem do formulário');
+  const firstReceipt = pay().receipt_file;
+  await c.client.upload(`/chamados/${jobId}/pagamento`, { payer_name: 'Fulano', receipt: png() });
+  assert.equal(pay().receipt_file, firstReceipt, 'reenvio em análise não troca o comprovante');
   assert.equal((await c.client.post(`/chamados/${jobId}/cancelar`)).status, 302);
-  assert.equal(status(), 'em_andamento', 'serviço acordado não pode ser cancelado unilateralmente');
+  assert.equal(status(), 'aguardando_pagamento', 'com comprovante em análise não dá para cancelar');
+  // só admin confirma; recusa permite reenvio
+  assert.equal((await c.client.post(`/admin/pagamentos/${pay().id}/confirmar`, { decision: 'aprovar' })).status, 403);
+  await admin.post(`/admin/pagamentos/${pay().id}/confirmar`, { decision: 'rejeitar', note: 'Valor não localizado' });
+  assert.equal(pay().status, 'rejeitado');
+  assert.equal(status(), 'aguardando_pagamento');
+  await c.client.upload(`/chamados/${jobId}/pagamento`, { payer_name: 'Fulano', receipt: png() });
+  assert.equal(pay().status, 'em_analise');
+  await admin.post(`/admin/pagamentos/${pay().id}/confirmar`, { decision: 'aprovar' });
+  assert.equal(pay().status, 'retido');
+  assert.equal(status(), 'em_andamento');
+  // comprovante: cliente e admin; prestador e terceiros não
+  assert.equal((await c.client.get(`/arquivos/pagamento/${pay().id}`)).status, 200);
+  assert.equal((await admin.get(`/arquivos/pagamento/${pay().id}`)).status, 200);
+  assert.equal((await p.client.get(`/arquivos/pagamento/${pay().id}`)).status, 404);
+  assert.equal((await users['intruso@teste.com'].client.get(`/arquivos/pagamento/${pay().id}`)).status, 404);
+  assert.equal((await c.client.post(`/chamados/${jobId}/cancelar`)).status, 302);
+  assert.equal(status(), 'em_andamento', 'serviço pago não pode ser cancelado unilateralmente');
+  // andamento: só o prestador, etapa válida
+  await c.client.upload(`/chamados/${jobId}/andamento`, { stage: 'em_execucao' });
+  await p.client.upload(`/chamados/${jobId}/andamento`, { stage: 'etapa-falsa' });
+  assert.equal(q('SELECT progress_stage FROM jobs WHERE id = ?', jobId).progress_stage, null);
+  await p.client.upload(`/chamados/${jobId}/andamento`, { stage: 'em_execucao', note: 'Começando hoje', media: png() });
+  assert.equal(q('SELECT progress_stage FROM jobs WHERE id = ?', jobId).progress_stage, 'em_execucao');
   // conclusão exige imagem real
   await p.client.upload(`/chamados/${jobId}/concluir`, { note: 'ok' });
   assert.equal(status(), 'em_andamento');
@@ -430,8 +460,23 @@ test('chamado: máquina de estados respeita quem pode fazer o quê', async () =>
   await c.client.post(`/chamados/${jobId}/ajustes`, { reason: 'Ainda pinga' });
   assert.equal(status(), 'em_andamento');
   await p.client.upload(`/chamados/${jobId}/concluir`, { photo: png() });
+  await c.client.post(`/chamados/${jobId}/liberar`);
+  assert.equal(pay().status, 'retido', 'não libera antes de aprovar');
   await c.client.post(`/chamados/${jobId}/confirmar`);
   assert.equal(status(), 'concluido');
+  // liberação: só o cliente, uma vez; grava a chave PIX do prestador
+  await p.client.post(`/chamados/${jobId}/liberar`);
+  assert.equal(pay().status, 'retido', 'prestador não libera o próprio pagamento');
+  await c.client.post(`/chamados/${jobId}/liberar`);
+  assert.equal(pay().status, 'liberado');
+  assert.equal(pay().payout_pix_key, cpf(2));
+  assert.equal((await p.client.post('/conta/pix', { key_type: 'cpf', key: cpf(9), holder: 'Outro', password: p.password })).status, 422, 'chave travada com repasse pendente');
+  assert.equal((await c.client.post(`/admin/pagamentos/${pay().id}/repassar`)).status, 403);
+  assert.equal((await admin.upload(`/admin/pagamentos/${pay().id}/repassar`, { receipt: pdf(), note: 'ok' })).status, 302);
+  assert.equal(pay().status, 'repassado');
+  assert.equal((await p.client.get(`/arquivos/repasse/${pay().id}`)).status, 200);
+  assert.equal((await c.client.get(`/arquivos/repasse/${pay().id}`)).status, 404);
+  assert.equal((await p.client.post('/conta/pix', { key_type: 'cpf', key: cpf(2), holder: 'Titular Teste', password: 'errada' })).status, 422, 'troca de chave exige senha');
   // avaliação: nota válida, uma vez só, só o cliente
   for (const rating of ['0', '6', '4.5', 'abc']) await c.client.post(`/chamados/${jobId}/avaliar`, { rating });
   await p.client.post(`/chamados/${jobId}/avaliar`, { rating: '5' });
@@ -448,7 +493,6 @@ test('chamado: máquina de estados respeita quem pode fazer o quê', async () =>
 test('XSS: dados de usuário aparecem escapados em todas as telas, inclusive do admin', async () => {
   const payload = `x');alert(1);('<script>alert(2)</script><img src=x onerror=alert(3)>`;
   const u = await register(payload, 'cliente', 'xss@teste.com');
-  await u.client.upload('/conta/pagamento', { payer_name: payload, receipt: png() });
   const pages = ['/admin', '/admin/pagamentos', `/admin/usuarios/${u.id}`, '/admin/usuarios', `/admin/usuarios?q=${encodeURIComponent('<script>')}`];
   for (const url of pages) {
     const r = await admin.get(url);
@@ -496,14 +540,13 @@ test('admin: rotas inacessíveis para não-admins e ações sensíveis auditadas
   for (const url of ['/admin', '/admin/pix', '/admin/pagamentos', '/admin/usuarios', `/admin/usuarios/${c.id}`, `/admin/verificacao/${c.id}`, '/ADMIN']) {
     assert.equal((await c.client.get(url)).status, 403, url);
   }
-  for (const url of [`/admin/usuarios/${c.id}/senha`, `/admin/usuarios/${c.id}/isentar`, `/admin/usuarios/${c.id}/excluir`, '/admin/pix']) {
-    assert.equal((await c.client.post(url, { key_type: 'cpf', key: '52998224725', name: 'X', city: 'Y', fee: '20' })).status, 403, url);
+  for (const url of [`/admin/usuarios/${c.id}/senha`, `/admin/usuarios/${c.id}/excluir`, '/admin/pix', '/admin/pagamentos/1/confirmar', '/admin/pagamentos/1/mediar', '/admin/pagamentos/1/repassar']) {
+    assert.equal((await c.client.post(url, { key_type: 'cpf', key: '52998224725', name: 'X', city: 'Y', decision: 'aprovar' })).status, 403, url);
   }
   assert.equal(q(`SELECT value FROM settings WHERE key = 'pix_name'`).value, 'Recebedor');
   assert.equal((await new Client().get('/admin')).status, 302);
-  // taxa abaixo do mínimo e chave inválida são recusadas
-  assert.equal((await admin.post('/admin/pix', { key_type: 'cpf', key: '111.111.111-11', name: 'Recebedor', city: 'SP', fee: '25' })).status, 422);
-  assert.equal((await admin.post('/admin/pix', { key_type: 'cpf', key: '529.982.247-25', name: 'Recebedor', city: 'SP', fee: '19,99' })).status, 422);
+  // chave inválida é recusada
+  assert.equal((await admin.post('/admin/pix', { key_type: 'cpf', key: '111.111.111-11', name: 'Recebedor', city: 'SP' })).status, 422);
 });
 
 test('senha temporária do admin derruba as sessões do usuário; troca de senha derruba as outras sessões', async () => {
@@ -528,7 +571,8 @@ test('senha temporária do admin derruba as sessões do usuário; troca de senha
 test('exclusão de conta: anonimiza, encerra negociações, apaga arquivos e impede login', async () => {
   const c = users['cliente1@teste.com'];
   const openJob = q(`SELECT id, provider_id FROM jobs WHERE client_id = ? AND status = 'negociacao'`, c.id);
-  const files = q('SELECT doc_cpf, doc_selfie FROM users WHERE id = ?', c.id);
+  const chatFile = q(`SELECT m.file FROM messages m JOIN jobs j ON j.id = m.job_id
+    WHERE m.sender_id = ? AND m.file IS NOT NULL AND m.file <> COALESCE(j.completion_photo, '')`, c.id).file;
   assert.equal((await c.client.post('/conta/excluir', { password: 'errada', confirm: 'EXCLUIR' })).status, 422);
   assert.equal((await c.client.post('/conta/excluir', { password: c.password, confirm: 'EXCLUIR' })).status, 302);
   const row = q('SELECT * FROM users WHERE id = ?', c.id);
@@ -540,8 +584,8 @@ test('exclusão de conta: anonimiza, encerra negociações, apaga arquivos e imp
   assert.ok(q('SELECT 1 FROM notifications WHERE user_id = ? AND job_id = ?', openJob.provider_id, openJob.id));
   assert.ok(q('SELECT 1 FROM reviews WHERE job_id = ?', jobId), 'avaliação do serviço concluído é preservada');
   await new Promise(r => setTimeout(r, 200));
-  assert.ok(!fs.existsSync(path.join(ENV.UPLOADS_DIR, 'private', files.doc_cpf)));
-  assert.ok(!fs.existsSync(path.join(ENV.UPLOADS_DIR, 'private', files.doc_selfie)));
+  assert.ok(!fs.existsSync(path.join(ENV.UPLOADS_DIR, 'private', chatFile)), 'mídias do chat são apagadas');
+  assert.equal(q('SELECT status FROM job_payments WHERE job_id = ?', jobId).status, 'repassado', 'registro financeiro é mantido');
   assert.equal((await new Client().post('/entrar', { email: c.email, password: c.password })).status, 401);
   assert.equal((await c.client.get('/conta/painel')).status, 302);
   // o e-mail e o CPF ficam livres para um novo cadastro
@@ -556,7 +600,10 @@ test('exclusão bloqueada com serviço em andamento e para o último admin', asy
   await p.client.post(`/chamados/${id}/proposta`, { scope: 'Pintura completa da sala', price: '800' });
   const prop = q(`SELECT id FROM messages WHERE job_id = ? AND type = 'proposal'`, id);
   await c.client.post(`/chamados/${id}/proposta/${prop.id}/aceitar`);
+  await payJob(c, id);
+  assert.equal(q('SELECT status FROM jobs WHERE id = ?', id).status, 'em_andamento');
   assert.equal((await p.client.post('/conta/excluir', { password: p.password, confirm: 'EXCLUIR' })).status, 422);
+  assert.equal((await c.client.post('/conta/excluir', { password: c.password, confirm: 'EXCLUIR' })).status, 422, 'cliente com valor retido também não exclui');
   assert.equal(q('SELECT deleted_at FROM users WHERE id = ?', p.id).deleted_at, null);
   assert.equal((await admin.post('/conta/excluir', { password: adminPassword, confirm: 'EXCLUIR' })).status, 422);
   const me = q(`SELECT id FROM users WHERE email = 'admin@teste.com'`);
@@ -581,6 +628,8 @@ test('unidades: dinheiro, CPF e código PIX', () => {
   for (const [v, exp] of Object.entries(cases)) assert.equal(h.parseMoney(v), exp, v);
   assert.equal(h.isValidCPF('529.982.247-25'), true);
   assert.equal(h.isValidCPF('111.111.111-11'), false);
+  assert.deepEqual(h.priceBreakdown(180050), { service: 180050, fee: 9003, total: 189053 });
+  assert.deepEqual(h.priceBreakdown(10000), { service: 10000, fee: 500, total: 10500 });
   for (const len of [20, 60, 77]) {
     const key = pix.normalizeKey('email', 'a'.repeat(len - 12) + '@exemplo.com');
     const code = pix.brCode({ key, name: 'Fulano de Tal', city: 'São Paulo', amountCents: 2500, txid: 'TAXA00000001', description: 'Inscricao Trampuu' });
@@ -588,6 +637,29 @@ test('unidades: dinheiro, CPF e código PIX', () => {
     assert.ok(code.startsWith('00020126') && acctLen <= 99, `campo 26 com ${acctLen}`);
     assert.equal(pix.crc16(code.slice(0, -4)), code.slice(-4));
   }
+});
+
+test('telas de pagamento renderizam em todos os estados', async () => {
+  const p = users['prestador2@teste.com'];
+  const c = users['cliente2@teste.com'];
+  const id = q(`SELECT id FROM jobs WHERE client_id = ? AND status = 'em_andamento'`, c.id).id;
+  const pay = q('SELECT id FROM job_payments WHERE job_id = ?', id);
+  const pages = async () => {
+    for (const [who, url] of [[c.client, `/chamados/${id}`], [p.client, `/chamados/${id}`], [admin, `/chamados/${id}`],
+      [c.client, '/conta/painel'], [p.client, '/conta/painel'], [p.client, '/conta/pix'], [admin, '/admin'],
+      ...['em_analise', 'retido', 'liberado', 'repassado', 'aguardando_pagamento', 'rejeitado', 'estornado'].map(s => [admin, `/admin/pagamentos?status=${s}`]),
+      [admin, `/admin/usuarios/${p.id}`], [admin, `/admin/usuarios/${c.id}`], [admin, '/admin/usuarios'], [admin, '/admin/pix'], [new Client(), '/como-funciona']]) {
+      assert.equal((await who.get(url)).status, 200, url);
+    }
+  };
+  await pages();
+  // mediação: estorno exige motivo; depois do estorno o chamado é cancelado
+  await admin.post(`/admin/pagamentos/${pay.id}/mediar`, { decision: 'estornar', note: '' });
+  assert.equal(q('SELECT status FROM job_payments WHERE id = ?', pay.id).status, 'retido');
+  await admin.post(`/admin/pagamentos/${pay.id}/mediar`, { decision: 'estornar', note: 'Cliente desistiu antes do início' });
+  assert.equal(q('SELECT status FROM job_payments WHERE id = ?', pay.id).status, 'estornado');
+  assert.equal(q('SELECT status FROM jobs WHERE id = ?', id).status, 'cancelado');
+  await pages();
 });
 
 test('nenhuma requisição gerou erro 500 no servidor', () => {

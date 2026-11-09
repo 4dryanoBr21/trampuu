@@ -25,7 +25,8 @@ router.get('/painel', (req, res) => {
       (SELECT COUNT(*) FROM messages m WHERE m.job_id = j.id AND m.read_at IS NULL
          AND m.sender_id IS NOT NULL AND m.sender_id <> ?) AS unread,
       (SELECT body FROM messages m WHERE m.job_id = j.id ORDER BY m.id DESC LIMIT 1) AS last_message,
-      (SELECT 1 FROM reviews r WHERE r.job_id = j.id) AS reviewed
+      (SELECT 1 FROM reviews r WHERE r.job_id = j.id) AS reviewed,
+      (SELECT status FROM job_payments p WHERE p.job_id = j.id) AS payment_status
     FROM jobs j JOIN users o ON o.id = j.${other} LEFT JOIN categories c ON c.id = j.category_id
     WHERE j.${field} = ? ORDER BY j.updated_at DESC`, req.user.id, req.user.id);
   const pending = h.pendingRequirements(req.user);
@@ -105,6 +106,10 @@ router.post('/perfil', h.uploadPublicImage.single('avatar'), (req, res) => {
 
   const fresh = h.currentUser(u.id);
   const pending = h.pendingRequirements(fresh);
+  if (pending.some(p => p.key === 'pix')) {
+    h.flash(req, 'success', 'Perfil salvo! Próximo passo: cadastre a chave PIX onde você vai receber pelos serviços.');
+    return res.redirect('/conta/pix');
+  }
   if (pending.some(p => p.key === 'docs')) {
     h.flash(req, 'success', 'Perfil salvo! Próximo passo: envie seus documentos para verificação.');
     return res.redirect('/conta/verificacao');
@@ -134,7 +139,7 @@ router.post('/senha', (req, res) => {
 });
 
 // ---------- Verificação de identidade ----------
-router.get('/verificacao', (req, res) => {
+router.get('/verificacao', h.requireRole('prestador'), (req, res) => {
   res.render('account/verification', { title: 'Verificação de identidade', errors: [] });
 });
 
@@ -142,7 +147,7 @@ const docFields = h.uploadDocs.fields([
   { name: 'doc_cpf', maxCount: 1 }, { name: 'doc_antecedentes', maxCount: 1 }, { name: 'doc_selfie', maxCount: 1 },
 ]);
 
-router.post('/verificacao', docFields, (req, res) => {
+router.post('/verificacao', h.requireRole('prestador'), docFields, (req, res) => {
   const u = req.user;
   const files = req.files || {};
   const cleanup = () => Object.values(files).flat().forEach(f => fs.rm(f.path, { force: true }, () => {}));
@@ -210,49 +215,40 @@ router.post('/portfolio/:id/excluir', h.requireRole('prestador'), (req, res) => 
   res.redirect('/conta/portfolio');
 });
 
-// ---------- Taxa de inscrição (PIX, paga uma única vez) ----------
-router.get('/pagamento', async (req, res, next) => {
-  try {
-    if (req.user.role === 'admin') return res.redirect('/admin');
-    const payment = one('SELECT * FROM payments WHERE user_id = ?', req.user.id);
-    const info = await pix.paymentInfo(req.user.id, req.app.locals.APP_NAME);
-    res.render('account/payment', { title: 'Taxa de inscrição', payment, info, errors: [] });
-  } catch (e) { next(e); }
+// ---------- Chave PIX do profissional (recebimento dos serviços) ----------
+// Pagamentos com repasse pendente: a chave não pode mudar enquanto o admin está transferindo.
+const payoutInProgress = userId => one(`SELECT 1 FROM job_payments WHERE provider_id = ? AND status = 'liberado'`, userId);
+
+const listPayouts = userId => all(`SELECT p.*, j.title FROM job_payments p JOIN jobs j ON j.id = p.job_id
+  WHERE p.provider_id = ? AND p.status IN ('retido','liberado','repassado') ORDER BY p.id DESC LIMIT 50`, userId);
+
+router.get('/pix', h.requireRole('prestador'), (req, res) => {
+  res.render('account/pix', { title: 'Recebimentos via PIX', KEY_TYPES: pix.KEY_TYPES, errors: [], values: {}, payouts: listPayouts(req.user.id), locked: Boolean(payoutInProgress(req.user.id)) });
 });
 
-router.post('/pagamento', h.uploadDocs.single('receipt'), async (req, res, next) => {
-  try {
-    const discard = () => req.file && fs.rm(req.file.path, { force: true }, () => {});
-    const payment = one('SELECT * FROM payments WHERE user_id = ?', req.user.id);
-    if (req.user.role === 'admin' || payment?.status === 'aprovado' || payment?.status === 'em_analise') {
-      discard();
-      return res.redirect('/conta/pagamento');
-    }
-    const info = await pix.paymentInfo(req.user.id, req.app.locals.APP_NAME);
-    const errors = [];
-    if (!info.ready) errors.push('O pagamento ainda não está disponível. Tente mais tarde.');
-    if (!req.file) errors.push('Envie o comprovante do PIX (imagem ou PDF).');
-    const payerName = h.str(req.body.payer_name, 120).trim();
-    if (payerName.length < 3) errors.push('Informe o nome de quem fez o PIX (como aparece no comprovante).');
-    if (errors.length) {
-      discard();
-      return res.status(422).render('account/payment', { title: 'Taxa de inscrição', payment, info, errors });
-    }
-    if (payment) { // reenvio após recusa
-      if (payment.receipt_file) fs.rm(path.join(h.PRIVATE_DIR, payment.receipt_file), { force: true }, () => {});
-      run(`UPDATE payments SET status = 'em_analise', receipt_file = ?, payer_name = ?, amount_cents = ?, txid = ?,
-             admin_note = NULL, submitted_at = datetime('now'), reviewed_at = NULL, reviewed_by = NULL WHERE id = ?`,
-        req.file.filename, payerName, info.feeCents, info.txid, payment.id);
-    } else {
-      run('INSERT INTO payments (user_id, amount_cents, txid, receipt_file, payer_name) VALUES (?,?,?,?,?)',
-        req.user.id, info.feeCents, info.txid, req.file.filename, payerName);
-    }
-    for (const a of all(`SELECT id FROM users WHERE role = 'admin' AND deleted_at IS NULL`)) {
-      notify(a.id, `Comprovante de taxa de ${req.user.name} (${h.money(info.feeCents)}) aguardando validação`, '/admin/pagamentos');
-    }
-    h.flash(req, 'success', 'Comprovante enviado! Assim que o pagamento for confirmado, seu acesso será liberado e você será notificado.');
-    res.redirect('/conta/pagamento');
-  } catch (e) { next(e); }
+router.post('/pix', h.requireRole('prestador'), (req, res) => {
+  const u = req.user;
+  const keyType = h.str(req.body.key_type, 20);
+  const rawKey = h.str(req.body.key, 120).trim();
+  const holder = h.str(req.body.holder, 120).trim();
+  const errors = [];
+  const locked = Boolean(payoutInProgress(u.id));
+  if (locked) errors.push('Há um repasse em processamento para a chave atual. Aguarde a conclusão para alterá-la.');
+  if (!bcrypt.compareSync(h.str(req.body.password, 1000), u.password_hash)) errors.push('Senha incorreta.');
+  if (!pix.KEY_TYPES[keyType]) errors.push('Selecione o tipo da chave.');
+  const key = pix.normalizeKey(keyType, rawKey);
+  if (pix.KEY_TYPES[keyType] && !key) errors.push(`Chave PIX inválida para o tipo ${pix.KEY_TYPES[keyType]}.`);
+  if (holder.length < 3) errors.push('Informe o nome do titular da conta.');
+  if (errors.length) {
+    return res.status(422).render('account/pix', { title: 'Recebimentos via PIX', KEY_TYPES: pix.KEY_TYPES, errors, values: { key_type: keyType, key: rawKey, holder }, payouts: listPayouts(u.id), locked });
+  }
+  const first = !u.pix_key;
+  run(`UPDATE users SET pix_key_type = ?, pix_key = ?, pix_holder = ?, pix_updated_at = datetime('now') WHERE id = ?`,
+    keyType, key, holder.slice(0, 120), u.id);
+  // aviso de segurança: troca da chave de recebimento
+  if (!first) notify(u.id, 'Sua chave PIX de recebimento foi alterada. Se não foi você, troque sua senha e fale com o suporte.', '/conta/pix');
+  h.flash(req, 'success', first ? 'Chave PIX cadastrada! Agora você já pode enviar o valor dos serviços aos clientes.' : 'Chave PIX atualizada.');
+  res.redirect('/conta/pix');
 });
 
 // ---------- Excluir conta ----------

@@ -52,13 +52,11 @@
                 <li><a class="dropdown-item" href="/admin/pagamentos"><i class="bi bi-cash-coin me-2"></i>Pagamentos</a></li>
                 <li><a class="dropdown-item" href="/admin/pix"><i class="bi bi-qr-code me-2"></i>Configurar PIX</a></li>
               <% } else { %>
-                <% if (!user.paid) { %>
-                  <li><a class="dropdown-item text-warning-emphasis fw-semibold" href="/conta/pagamento"><i class="bi bi-qr-code me-2"></i>Pagar taxa de inscrição</a></li>
-                <% } %>
                 <li><a class="dropdown-item" href="/conta/painel"><i class="bi bi-speedometer2 me-2"></i>Meu painel</a></li>
                 <li><a class="dropdown-item" href="/conta/perfil"><i class="bi bi-person me-2"></i>Meu perfil</a></li>
-                <li><a class="dropdown-item" href="/conta/verificacao"><i class="bi bi-patch-check me-2"></i>Verificação</a></li>
                 <% if (user.role === 'prestador') { %>
+                  <li><a class="dropdown-item <%= user.pix_key ? '' : 'text-warning-emphasis fw-semibold' %>" href="/conta/pix"><i class="bi bi-qr-code me-2"></i>Recebimentos PIX</a></li>
+                  <li><a class="dropdown-item" href="/conta/verificacao"><i class="bi bi-patch-check me-2"></i>Verificação</a></li>
                   <li><a class="dropdown-item" href="/conta/portfolio"><i class="bi bi-images me-2"></i>Portfólio</a></li>
                   <li><a class="dropdown-item" href="/prestador/<%= user.id %>"><i class="bi bi-eye me-2"></i>Ver perfil público</a></li>
                 <% } %>

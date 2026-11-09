@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const { one, all, run, tx, notify, setSetting, audit, providerCategories, providerNeighborhoods } = require('../db');
-const { requireRole, flash, money, parseMoney, onlyDigits, isValidCPF, PUBLIC_DIR, uploadPublicImage, str, backUrl, validCategoryIds } = require('../lib/helpers');
+const { requireRole, flash, money, onlyDigits, isValidCPF, PUBLIC_DIR, uploadPublicImage, uploadDocs, str, validCategoryIds } = require('../lib/helpers');
 const { deletionBlockers, deleteAccount } = require('../lib/account-deletion');
 const pix = require('../lib/pix');
 
@@ -18,10 +18,11 @@ router.get('/', (req, res) => {
       (SELECT COUNT(*) FROM jobs) AS chamados,
       (SELECT COUNT(*) FROM jobs WHERE status = 'concluido') AS concluidos,
       (SELECT ROUND(AVG(rating),2) FROM reviews) AS media,
-      (SELECT COUNT(*) FROM payments WHERE status = 'em_analise') AS pagamentos_pendentes,
-      (SELECT COALESCE(SUM(amount_cents),0) FROM payments WHERE status = 'aprovado') AS arrecadado`);
-  const users = all(`SELECT id, role, name, email, verification_status, created_at,
-                     (SELECT status FROM payments WHERE user_id = users.id) AS fee_status FROM users
+      (SELECT COUNT(*) FROM job_payments WHERE status = 'em_analise') AS pagamentos_pendentes,
+      (SELECT COUNT(*) FROM job_payments WHERE status = 'liberado') AS repasses_pendentes,
+      (SELECT COALESCE(SUM(total_cents),0) FROM job_payments WHERE status IN ('retido','liberado')) AS retido,
+      (SELECT COALESCE(SUM(fee_cents),0) FROM job_payments WHERE status IN ('retido','liberado','repassado')) AS arrecadado`);
+  const users = all(`SELECT id, role, name, email, verification_status, created_at, pix_key FROM users
                      WHERE role <> 'admin' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 50`);
   res.render('admin/index', { title: 'Administração', pending, counts, users, pixReady: pix.pixConfig().ready });
 });
@@ -52,88 +53,137 @@ router.post('/verificacao/:id', (req, res) => {
   res.redirect('/admin');
 });
 
-// ---------- Configuração do PIX ----------
+// ---------- Configuração do PIX da plataforma (recebe os pagamentos dos clientes) ----------
+const PREVIEW_CENTS = 105; // R$ 1,05: valor de teste da pré-visualização
+
 router.get('/pix', async (req, res, next) => {
   try {
     const cfg = pix.pixConfig();
-    const preview = cfg.ready ? await pix.paymentInfo(0, req.app.locals.APP_NAME) : null;
-    res.render('admin/pix', { title: 'Configuração do PIX', cfg, KEY_TYPES: pix.KEY_TYPES, MIN: pix.MIN_FEE_CENTS, errors: [], preview });
+    const preview = cfg.ready ? await pix.chargeInfo({ amountCents: PREVIEW_CENTS, txid: pix.txidFor(0), description: `Teste ${req.app.locals.APP_NAME}` }) : null;
+    res.render('admin/pix', { title: 'Configuração do PIX', cfg, KEY_TYPES: pix.KEY_TYPES, errors: [], preview });
   } catch (e) { next(e); }
 });
 
-router.post('/pix', async (req, res, next) => {
-  try {
-    const [key_type, key, name, city, fee] = ['key_type', 'key', 'name', 'city', 'fee'].map(k => str(req.body[k], 200));
-    const errors = [];
-    if (!pix.KEY_TYPES[key_type]) errors.push('Selecione o tipo da chave.');
-    const normalized = pix.normalizeKey(key_type, key);
-    if (pix.KEY_TYPES[key_type] && !normalized) errors.push(`Chave PIX inválida para o tipo ${pix.KEY_TYPES[key_type]}.`);
-    if (name.trim().length < 3) errors.push('Informe o nome do recebedor (titular da conta).');
-    if (city.trim().length < 2) errors.push('Informe a cidade do recebedor.');
-    const feeCents = parseMoney(fee);
-    if (!feeCents || feeCents < pix.MIN_FEE_CENTS) errors.push(`A taxa mínima é ${money(pix.MIN_FEE_CENTS)}.`);
-    if (errors.length) {
-      return res.status(422).render('admin/pix', { title: 'Configuração do PIX', KEY_TYPES: pix.KEY_TYPES, MIN: pix.MIN_FEE_CENTS, errors, preview: null,
-        cfg: { keyType: key_type, key, name, city, feeCents: feeCents || pix.MIN_FEE_CENTS } });
-    }
-    setSetting('pix_key_type', key_type);
-    setSetting('pix_key', normalized);
-    setSetting('pix_name', name.trim().slice(0, 60));
-    setSetting('pix_city', city.trim().slice(0, 40));
-    setSetting('fee_cents', String(feeCents));
-    flash(req, 'success', 'Configuração do PIX salva. Confira o QR Code de teste abaixo.');
-    res.redirect('/admin/pix?preview=1');
-  } catch (e) { next(e); }
+router.post('/pix', (req, res) => {
+  const [key_type, key, name, city] = ['key_type', 'key', 'name', 'city'].map(k => str(req.body[k], 200));
+  const errors = [];
+  if (!pix.KEY_TYPES[key_type]) errors.push('Selecione o tipo da chave.');
+  const normalized = pix.normalizeKey(key_type, key);
+  if (pix.KEY_TYPES[key_type] && !normalized) errors.push(`Chave PIX inválida para o tipo ${pix.KEY_TYPES[key_type]}.`);
+  if (name.trim().length < 3) errors.push('Informe o nome do recebedor (titular da conta).');
+  if (city.trim().length < 2) errors.push('Informe a cidade do recebedor.');
+  if (errors.length) {
+    return res.status(422).render('admin/pix', { title: 'Configuração do PIX', KEY_TYPES: pix.KEY_TYPES, errors, preview: null,
+      cfg: { keyType: key_type, key, name, city } });
+  }
+  setSetting('pix_key_type', key_type);
+  setSetting('pix_key', normalized);
+  setSetting('pix_name', name.trim().slice(0, 60));
+  setSetting('pix_city', city.trim().slice(0, 40));
+  audit(req.user.id, null, 'alterou a chave PIX da plataforma', `${pix.KEY_TYPES[key_type]}: ${normalized}`);
+  flash(req, 'success', 'Configuração do PIX salva. Confira o QR Code de teste abaixo.');
+  res.redirect('/admin/pix?preview=1');
 });
 
-// ---------- Pagamentos da taxa ----------
+// ---------- Pagamentos dos serviços (custódia) ----------
+const PAY_TABS = ['em_analise', 'retido', 'liberado', 'repassado', 'aguardando_pagamento', 'rejeitado', 'estornado'];
+
 router.get('/pagamentos', (req, res) => {
-  const status = ['em_analise', 'aprovado', 'rejeitado'].includes(req.query.status) ? req.query.status : 'em_analise';
-  const payments = all(`SELECT p.*, u.name, u.email, u.role, a.name AS reviewer
-    FROM payments p JOIN users u ON u.id = p.user_id LEFT JOIN users a ON a.id = p.reviewed_by
-    WHERE p.status = ? ORDER BY p.submitted_at ${status === 'em_analise' ? 'ASC' : 'DESC'} LIMIT 200`, status);
-  const counts = Object.fromEntries(all('SELECT status, COUNT(*) AS n FROM payments GROUP BY status').map(r => [r.status, r.n]));
-  const unpaid = all(`SELECT id, name, email, role, created_at FROM users u
-    WHERE role <> 'admin' AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.user_id = u.id)
-    ORDER BY created_at DESC LIMIT 100`);
-  res.render('admin/payments', { title: 'Pagamentos da taxa', payments, status, counts, unpaid });
+  const status = PAY_TABS.includes(req.query.status) ? req.query.status : 'em_analise';
+  const payments = all(`SELECT p.*, j.title, j.status AS job_status, c.name AS client_name, c.email AS client_email,
+      pr.name AS provider_name, pr.email AS provider_email, a.name AS reviewer
+    FROM job_payments p JOIN jobs j ON j.id = p.job_id JOIN users c ON c.id = p.client_id JOIN users pr ON pr.id = p.provider_id
+    LEFT JOIN users a ON a.id = p.reviewed_by
+    WHERE p.status = ? ORDER BY p.id ${['em_analise', 'liberado'].includes(status) ? 'ASC' : 'DESC'} LIMIT 200`, status);
+  const counts = Object.fromEntries(all('SELECT status, COUNT(*) AS n FROM job_payments GROUP BY status').map(r => [r.status, r.n]));
+  res.render('admin/payments', { title: 'Pagamentos dos serviços', payments, status, counts, PAY_TABS });
 });
 
-router.post('/pagamentos/:id', (req, res) => {
-  const p = one(`SELECT p.*, u.name, u.role FROM payments p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.status = 'em_analise' AND u.deleted_at IS NULL`, req.params.id);
+function jobMessage(jobId, body) {
+  run(`INSERT INTO messages (job_id, sender_id, type, body) VALUES (?, NULL, 'system', ?)`, jobId, body);
+  run(`UPDATE jobs SET updated_at = datetime('now') WHERE id = ?`, jobId);
+}
+
+function loadPayment(id, status) {
+  return one(`SELECT p.*, j.title, j.status AS job_status FROM job_payments p JOIN jobs j ON j.id = p.job_id
+              WHERE p.id = ? AND p.status = ?`, id, status);
+}
+
+// Confirma (ou recusa) o recebimento do PIX do cliente
+router.post('/pagamentos/:id/confirmar', (req, res) => {
+  const p = loadPayment(req.params.id, 'em_analise');
   if (!p) return res.redirect('/admin/pagamentos');
   if (req.body.decision === 'aprovar') {
-    run(`UPDATE payments SET status = 'aprovado', reviewed_at = datetime('now'), reviewed_by = ?, admin_note = NULL WHERE id = ?`, req.user.id, p.id);
-    audit(req.user.id, p.user_id, 'confirmou o pagamento da taxa', money(p.amount_cents));
-    notify(p.user_id, 'Pagamento da taxa confirmado! Seu acesso está liberado. Complete seu perfil para começar.', '/conta/perfil');
-    flash(req, 'success', `Pagamento de ${p.name} confirmado. Acesso liberado.`);
+    tx(() => {
+      run(`UPDATE job_payments SET status = 'retido', confirmed_at = datetime('now'), reviewed_by = ?, admin_note = NULL WHERE id = ?`, req.user.id, p.id);
+      run(`UPDATE jobs SET status = 'em_andamento' WHERE id = ? AND status = 'aguardando_pagamento'`, p.job_id);
+      jobMessage(p.job_id, `Pagamento de ${money(p.total_cents)} confirmado e retido na plataforma. O profissional já pode iniciar o serviço.`);
+      audit(req.user.id, p.client_id, 'confirmou o pagamento de um serviço', `chamado #${p.job_id} · ${money(p.total_cents)}`);
+    });
+    notify(p.provider_id, `Pagamento confirmado em "${p.title}"! Pode iniciar o serviço.`, `/chamados/${p.job_id}`, p.job_id);
+    notify(p.client_id, `Recebemos seu pagamento de ${money(p.total_cents)} para "${p.title}". O valor fica retido até você aprovar o serviço.`, `/chamados/${p.job_id}`, p.job_id);
+    flash(req, 'success', `Pagamento do chamado #${p.job_id} confirmado.`);
   } else {
     const note = str(req.body.note, 300).trim() || 'Não localizamos o pagamento na conta.';
-    run(`UPDATE payments SET status = 'rejeitado', reviewed_at = datetime('now'), reviewed_by = ?, admin_note = ? WHERE id = ?`, req.user.id, note, p.id);
-    audit(req.user.id, p.user_id, 'recusou o pagamento da taxa', note);
-    notify(p.user_id, `Pagamento da taxa não confirmado: ${note} Envie o comprovante novamente.`, '/conta/pagamento');
-    flash(req, 'info', `Pagamento de ${p.name} recusado.`);
+    tx(() => {
+      run(`UPDATE job_payments SET status = 'rejeitado', reviewed_by = ?, admin_note = ? WHERE id = ?`, req.user.id, note, p.id);
+      jobMessage(p.job_id, `Pagamento não confirmado: ${note} O cliente pode enviar o comprovante novamente.`);
+      audit(req.user.id, p.client_id, 'recusou o pagamento de um serviço', `chamado #${p.job_id} · ${note}`);
+    });
+    notify(p.client_id, `Pagamento de "${p.title}" não confirmado: ${note}`, `/chamados/${p.job_id}`, p.job_id);
+    flash(req, 'info', `Pagamento do chamado #${p.job_id} recusado.`);
   }
   res.redirect('/admin/pagamentos');
 });
 
-// Libera um usuário sem cobrança (ex.: contas criadas antes da taxa, parceiros)
-router.post('/usuarios/:id/isentar', (req, res) => {
-  const u = one(`SELECT id, name FROM users WHERE id = ? AND role <> 'admin' AND deleted_at IS NULL`, req.params.id);
-  if (!u) return res.redirect('/admin/pagamentos');
-  const existing = one('SELECT id, status FROM payments WHERE user_id = ?', u.id);
-  if (existing?.status === 'aprovado') return res.redirect(backUrl(req, '/admin/pagamentos'));
-  if (existing) {
-    run(`UPDATE payments SET status = 'aprovado', exempt = 1, amount_cents = 0, admin_note = 'Isento pelo administrador',
-         reviewed_at = datetime('now'), reviewed_by = ? WHERE id = ?`, req.user.id, existing.id);
-  } else {
-    run(`INSERT INTO payments (user_id, amount_cents, txid, status, exempt, admin_note, reviewed_at, reviewed_by)
-         VALUES (?, 0, ?, 'aprovado', 1, 'Isento pelo administrador', datetime('now'), ?)`, u.id, pix.txidFor(u.id), req.user.id);
+// Registra que o valor foi transferido para a chave PIX do profissional
+router.post('/pagamentos/:id/repassar', uploadDocs.single('receipt'), (req, res) => {
+  const p = loadPayment(req.params.id, 'liberado');
+  if (!p) { if (req.file) fs.rm(req.file.path, { force: true }, () => {}); return res.redirect('/admin/pagamentos?status=liberado'); }
+  const note = str(req.body.note, 300).trim() || null;
+  tx(() => {
+    run(`UPDATE job_payments SET status = 'repassado', paid_out_at = datetime('now'), reviewed_by = ?, admin_note = ?, payout_receipt_file = ? WHERE id = ?`,
+      req.user.id, note, req.file?.filename || null, p.id);
+    jobMessage(p.job_id, `Repasse de ${money(p.service_cents)} enviado para a chave PIX do profissional.`);
+    audit(req.user.id, p.provider_id, 'repassou o pagamento de um serviço', `chamado #${p.job_id} · ${money(p.service_cents)} → ${p.payout_pix_key || 'sem chave'}`);
+  });
+  notify(p.provider_id, `Você recebeu ${money(p.service_cents)} via PIX pelo serviço "${p.title}".`, '/conta/pix', p.job_id);
+  flash(req, 'success', `Repasse do chamado #${p.job_id} registrado.`);
+  res.redirect('/admin/pagamentos?status=liberado');
+});
+
+// Mediação: valor retido pode ser liberado ao profissional ou estornado ao cliente pelo suporte
+router.post('/pagamentos/:id/mediar', (req, res) => {
+  const p = loadPayment(req.params.id, 'retido');
+  if (!p) return res.redirect('/admin/pagamentos?status=retido');
+  const note = str(req.body.note, 300).trim();
+  if (note.length < 5) { flash(req, 'danger', 'Descreva o motivo da decisão.'); return res.redirect('/admin/pagamentos?status=retido'); }
+  if (req.body.decision === 'liberar') {
+    const pr = one('SELECT pix_key_type, pix_key, pix_holder FROM users WHERE id = ?', p.provider_id);
+    tx(() => {
+      run(`UPDATE job_payments SET status = 'liberado', released_at = datetime('now'), reviewed_by = ?, admin_note = ?,
+           payout_pix_type = ?, payout_pix_key = ?, payout_pix_holder = ? WHERE id = ?`,
+        req.user.id, note, pr?.pix_key_type || null, pr?.pix_key || null, pr?.pix_holder || null, p.id);
+      jobMessage(p.job_id, `O suporte liberou o pagamento ao profissional. Motivo: ${note}`);
+      audit(req.user.id, p.provider_id, 'liberou um pagamento retido', `chamado #${p.job_id} · ${note}`);
+    });
+    notify(p.provider_id, `O suporte liberou o pagamento de "${p.title}". O repasse está em processamento.`, '/conta/pix', p.job_id);
+    notify(p.client_id, `O suporte liberou ao profissional o pagamento de "${p.title}".`, `/chamados/${p.job_id}`, p.job_id);
+    flash(req, 'success', `Pagamento do chamado #${p.job_id} liberado para repasse.`);
+    return res.redirect('/admin/pagamentos?status=liberado');
   }
-  audit(req.user.id, u.id, 'isentou da taxa');
-  notify(u.id, 'Sua conta foi isenta da taxa de inscrição. Acesso liberado!', '/conta/perfil');
-  flash(req, 'success', `${u.name} isento(a) da taxa.`);
-  res.redirect(backUrl(req, '/admin/pagamentos'));
+  if (req.body.decision === 'estornar') {
+    tx(() => {
+      run(`UPDATE job_payments SET status = 'estornado', reviewed_by = ?, admin_note = ? WHERE id = ?`, req.user.id, note, p.id);
+      run(`UPDATE jobs SET status = 'cancelado' WHERE id = ? AND status <> 'concluido'`, p.job_id);
+      jobMessage(p.job_id, `O suporte estornou o pagamento de ${money(p.total_cents)} ao cliente. Motivo: ${note}`);
+      audit(req.user.id, p.client_id, 'estornou um pagamento', `chamado #${p.job_id} · ${money(p.total_cents)} · ${note}`);
+    });
+    notify(p.client_id, `Seu pagamento de ${money(p.total_cents)} em "${p.title}" foi estornado.`, `/chamados/${p.job_id}`, p.job_id);
+    notify(p.provider_id, `O pagamento de "${p.title}" foi estornado ao cliente pelo suporte.`, `/chamados/${p.job_id}`, p.job_id);
+    flash(req, 'info', `Pagamento do chamado #${p.job_id} estornado. Faça a devolução do PIX ao cliente pelo app do banco.`);
+  }
+  res.redirect('/admin/pagamentos?status=retido');
 });
 
 // ---------- Gerenciamento de usuários (suporte) ----------
@@ -152,8 +202,7 @@ router.get('/usuarios', (req, res) => {
     params.push(like, like, digits ? `%${digits}%` : like, digits ? `%${digits}%` : like, q);
   }
   if (role) { where.push('role = ?'); params.push(role); }
-  const users = all(`SELECT id, role, name, email, phone, verification_status, created_at,
-      (SELECT status FROM payments WHERE user_id = users.id) AS fee_status
+  const users = all(`SELECT id, role, name, email, phone, verification_status, created_at, pix_key
     FROM users WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 200`, ...params);
   res.render('admin/users', { title: 'Usuários', users, q, role });
 });
@@ -171,7 +220,8 @@ function renderUser(req, res, target, extra = {}) {
     errors: [], values: target,
     myCategories: providerCategories(target.id).map(c => c.id),
     myNeighborhoods: providerNeighborhoods(target.id),
-    payment: one('SELECT * FROM payments WHERE user_id = ?', target.id),
+    payments: target.role === 'admin' ? [] : all(`SELECT p.*, j.title FROM job_payments p JOIN jobs j ON j.id = p.job_id
+      WHERE p.client_id = ? OR p.provider_id = ? ORDER BY p.id DESC LIMIT 20`, target.id, target.id),
     jobs: target.role === 'admin' ? [] : all(`SELECT id, title, status, updated_at FROM jobs WHERE ${field} = ? ORDER BY updated_at DESC LIMIT 20`, target.id),
     blockers: deletionBlockers(target),
     log: all(`SELECT l.*, a.name AS admin_name FROM admin_audit l LEFT JOIN users a ON a.id = l.admin_id
