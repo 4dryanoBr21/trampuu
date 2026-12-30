@@ -29,7 +29,7 @@
         <div class="card-header bg-white d-flex align-items-center gap-2 py-2">
           <%- include('../partials/avatar', { person: other, size: 40 }) %>
           <div class="flex-grow-1">
-            <div class="fw-semibold"><%= other.name %> <% if (other.verified) { %><i class="bi bi-patch-check-fill text-primary" title="Identidade verificada"></i><% } %></div>
+            <div class="fw-semibold"><%= other.name %> <% if (other.verified) { %><i class="bi bi-patch-check-fill text-success" title="Identidade verificada"></i><% } %></div>
             <div class="small text-body-secondary"><%= other.role %><%= job.isClient ? '' : ' · ' + job.client_neighborhood + ' – ' + job.client_city %></div>
           </div>
           <span class="small text-success d-none d-md-inline"><i class="bi bi-shield-lock"></i> Chat seguro e registrado</span>
@@ -140,7 +140,7 @@
           <dt>Categoria</dt><dd><%= job.category_name %></dd>
           <dt>Aberto em</dt><dd><%= h.dateBR(job.created_at) %></dd>
           <% if (job.agreed_price_cents) { %>
-            <dt>Valor acordado</dt><dd class="fs-5 fw-bold text-primary"><%= h.money(job.agreed_price_cents) %></dd>
+            <dt>Valor acordado</dt><dd class="fs-5 fw-bold num text-primary"><%= h.money(job.agreed_price_cents) %></dd>
             <dt>Escopo acordado</dt><dd style="white-space:pre-line"><%= job.agreed_scope %></dd>
           <% } %>
           <% if (job.completed_at) { %><dt>Concluído em</dt><dd><%= h.dateBR(job.completed_at) %></dd><% } %>

@@ -2,7 +2,7 @@
 <div class="container py-4">
   <div class="row g-4">
     <aside class="col-lg-3">
-      <form class="card shadow-sm sticky-lg-top filter-card" style="top:80px">
+      <form class="card shadow-sm sticky-lg-top sticky-offset filter-card">
         <div class="card-body">
           <h2 class="h6 fw-bold mb-3"><i class="bi bi-funnel"></i> Filtros</h2>
           <div class="mb-3">
@@ -45,17 +45,17 @@
     </aside>
     <section class="col-lg-9">
       <div class="d-flex flex-wrap gap-2 mb-3 category-chips">
-        <a href="/buscar?<%= new URLSearchParams({ ...query, categoria: '' }) %>" class="btn btn-sm rounded-pill <%= !query.categoria ? 'btn-primary' : 'btn-outline-secondary' %>">Todas</a>
+        <a href="/buscar?<%= new URLSearchParams({ ...query, categoria: '' }) %>" class="btn btn-sm rounded-pill <%= !query.categoria ? 'btn-secondary' : 'btn-outline-secondary' %>">Todas</a>
         <% allCategories.forEach(c => { %>
-          <a href="/buscar?<%= new URLSearchParams({ ...query, categoria: c.slug }) %>" class="btn btn-sm rounded-pill <%= query.categoria === c.slug ? 'btn-primary' : 'btn-outline-secondary' %>"><i class="bi <%= c.icon %>"></i> <%= c.name %></a>
+          <a href="/buscar?<%= new URLSearchParams({ ...query, categoria: c.slug }) %>" class="btn btn-sm rounded-pill <%= query.categoria === c.slug ? 'btn-secondary' : 'btn-outline-secondary' %>"><i class="bi <%= c.icon %> <%= c.slug === 'jardineiro' && query.categoria !== c.slug ? 'text-success' : '' %>"></i> <%= c.name %></a>
         <% }) %>
       </div>
       <h1 class="h4 fw-bold"><%= category ? category.name : 'Profissionais verificados' %></h1>
       <p class="text-body-secondary small"><%= providers.length %> profissiona<%= providers.length === 1 ? 'l encontrado' : 'is encontrados' %><%= query.bairro ? ` que atendem em “${query.bairro}”` : '' %></p>
       <% if (!providers.length) { %>
         <div class="text-center py-5 text-body-secondary">
-          <i class="bi bi-emoji-neutral display-4"></i>
-          <p class="mt-2">Nenhum profissional encontrado com esses filtros.</p>
+          <i class="bi bi-search display-4"></i>
+          <p class="mt-2">Ainda não conhecemos ninguém com esses filtros. Que tal ampliar o bairro ou a categoria?</p>
           <a href="/buscar" class="btn btn-outline-primary btn-sm">Ver todos</a>
         </div>
       <% } %>

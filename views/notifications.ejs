@@ -6,7 +6,7 @@
       <form method="post" action="/notificacoes/ler-todas"><button class="btn btn-sm btn-light">Marcar todas como lidas</button></form>
     <% } %>
   </div>
-  <% if (!items.length) { %><p class="text-body-secondary">Nenhuma notificação por enquanto.</p><% } %>
+  <% if (!items.length) { %><p class="text-body-secondary">Tudo tranquilo por aqui. Quando houver novidade, a gente avisa.</p><% } %>
   <div class="list-group shadow-sm">
     <% items.forEach(n => { %>
       <a href="/notificacoes/<%= n.id %>/abrir" class="list-group-item list-group-item-action d-flex gap-3 <%= n.read_at ? '' : 'notif-unread' %>">

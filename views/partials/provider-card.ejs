@@ -5,14 +5,14 @@
       <div class="min-w-0">
         <h3 class="h6 mb-1 text-truncate">
           <a href="/prestador/<%= p.id %>" class="stretched-link text-decoration-none text-body"><%= p.name %></a>
-          <i class="bi bi-patch-check-fill text-primary" title="Identidade verificada"></i>
         </h3>
+        <div class="verified"><i class="bi bi-patch-check-fill"></i> Profissional Verificado</div>
         <div class="small text-body-secondary text-truncate"><%= p.categories %></div>
         <div class="small">
           <% if (p.reviews) { %>
-            <%- include('stars', { value: p.rating }) %> <strong><%= p.rating.toFixed(1).replace('.', ',') %></strong>
+            <%- include('stars', { value: p.rating }) %> <strong class="num"><%= p.rating.toFixed(1).replace('.', ',') %></strong>
             <span class="text-body-secondary">(<%= p.reviews %>)</span>
-          <% } else { %><span class="badge text-bg-light">Novo na plataforma</span><% } %>
+          <% } else { %><span class="badge text-bg-light border">Novo por aqui</span><% } %>
         </div>
       </div>
     </div>

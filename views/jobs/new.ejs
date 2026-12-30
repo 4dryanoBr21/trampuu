@@ -3,7 +3,7 @@
   <a href="/prestador/<%= provider.id %>" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Voltar ao perfil</a>
   <div class="d-flex align-items-center gap-3 my-3">
     <%- include('../partials/avatar', { person: provider, size: 56 }) %>
-    <div><h1 class="h4 fw-bold mb-0">Solicitar orçamento</h1><span class="text-body-secondary small">para <%= provider.name %> <i class="bi bi-patch-check-fill text-primary"></i></span></div>
+    <div><h1 class="h4 fw-bold mb-0">Solicitar orçamento</h1><span class="text-body-secondary small">para <%= provider.name %> <i class="bi bi-patch-check-fill text-success"></i></span></div>
   </div>
   <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
   <form method="post" action="/chamados/novo" enctype="multipart/form-data" class="card shadow-sm"><div class="card-body">

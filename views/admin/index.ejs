@@ -19,7 +19,7 @@
     <% [['Clientes', counts.clientes, 'bi-people'], ['Profissionais', counts.prestadores, 'bi-tools'], ['Chamados', counts.chamados, 'bi-chat-dots'],
         ['Concluídos', counts.concluidos, 'bi-check2-circle'], ['Taxas recebidas', h.money(counts.arrecadado), 'bi-cash-stack']].forEach(c => { %>
       <div class="col-6 col-md"><div class="card shadow-sm"><div class="card-body">
-        <i class="bi <%= c[2] %> text-primary"></i><div class="fs-4 fw-bold"><%= c[1] %></div><div class="small text-body-secondary"><%= c[0] %></div>
+        <i class="bi <%= c[2] %> text-primary"></i><div class="fs-4 fw-bold num"><%= c[1] %></div><div class="small text-body-secondary"><%= c[0] %></div>
       </div></div></div>
     <% }) %>
   </div>

@@ -1,11 +1,27 @@
 </main>
-<footer class="border-top bg-white mt-5 py-4">
-  <div class="container d-flex flex-column flex-md-row justify-content-between gap-2 small text-body-secondary">
-    <div><strong class="text-body"><%= APP_NAME %></strong> · Serviços domésticos com segurança</div>
-    <div class="d-flex gap-3">
-      <span><i class="bi bi-shield-check text-success"></i> Profissionais verificados</span>
-      <span><i class="bi bi-chat-square-text"></i> Chat registrado</span>
-      <span><i class="bi bi-star"></i> Avaliações reais</span>
+<footer class="site-footer mt-5 pt-5 pb-4">
+  <div class="container">
+    <div class="row g-4">
+      <div class="col-lg-5">
+        <a href="/" class="logo-plate mb-3"><img src="/static/img/logo-trampuu.png" width="640" height="590" alt="<%= APP_NAME %>"></a>
+        <p class="muted mb-0" style="max-width:340px">O vizinho que sempre conhece alguém bom para o serviço. Mão de obra de confiança, perto de você.</p>
+      </div>
+      <div class="col-6 col-lg-3">
+        <h2>Navegue</h2>
+        <ul class="list-unstyled d-grid gap-2 mb-0">
+          <li><a href="/buscar">Encontrar profissionais</a></li>
+          <li><a href="/como-funciona">Como funciona</a></li>
+          <li><a href="/cadastro?tipo=prestador">Sou profissional</a></li>
+        </ul>
+      </div>
+      <div class="col-6 col-lg-4">
+        <h2>Por que confiar</h2>
+        <ul class="list-unstyled d-grid gap-2 mb-0">
+          <li><i class="bi bi-shield-check"></i> Profissionais verificados</li>
+          <li><i class="bi bi-chat-square-text"></i> Conversa registrada no chat</li>
+          <li><i class="bi bi-star-fill"></i> Avaliações de quem contratou</li>
+        </ul>
+      </div>
     </div>
   </div>
 </footer>

@@ -43,7 +43,7 @@
         <h2 class="h6 fw-bold">Pré-visualização</h2>
         <% if (preview) { %>
           <img src="<%= preview.qr %>" alt="QR Code de teste" class="img-fluid border rounded p-2 bg-white" style="max-width:220px">
-          <div class="fw-bold text-primary fs-5 mt-2"><%= h.money(preview.feeCents) %></div>
+          <div class="fw-bold num text-primary fs-5 mt-2"><%= h.money(preview.feeCents) %></div>
           <div class="small text-body-secondary mb-2"><%= preview.name %> · <%= preview.keyLabel %>: <span class="font-monospace"><%= preview.key %></span></div>
           <div class="input-group input-group-sm">
             <input id="pix-preview" class="form-control font-monospace" value="<%= preview.code %>" readonly>

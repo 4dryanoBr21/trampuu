@@ -89,7 +89,7 @@ app.use('/arquivos', require('./routes/files'));
 app.use('/admin', require('./routes/admin'));
 
 app.use((req, res) => {
-  res.status(404).render('error', { title: 'Página não encontrada', message: 'O endereço acessado não existe.' });
+  res.status(404).render('error', { title: 'Página não encontrada', message: 'Procuramos por toda a vizinhança e não achamos este endereço.' });
 });
 
 // eslint-disable-next-line no-unused-vars

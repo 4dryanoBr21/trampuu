@@ -3,18 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14243E">
+  <link rel="icon" type="image/png" href="/static/img/favicon.png">
+  <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
   <title><%= typeof title !== 'undefined' ? title + ' · ' : '' %><%= APP_NAME %></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">
   <link rel="stylesheet" href="/vendor/icons/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body class="d-flex flex-column min-vh-100">
-<nav class="navbar navbar-expand-lg bg-white border-bottom sticky-top">
+<nav class="navbar navbar-expand-lg site-nav bg-white border-bottom sticky-top">
   <div class="container">
-    <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="/">
-      <span class="brand-mark"><i class="bi bi-house-check-fill"></i></span><%= APP_NAME %>
+    <a class="navbar-brand py-0" href="/">
+      <img src="/static/img/logo-trampuu-horizontal.png" class="brand-logo" width="795" height="240" alt="<%= APP_NAME %>">
     </a>
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-label="Menu">
       <span class="navbar-toggler-icon"></span>
@@ -26,7 +30,7 @@
           <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown">Categorias</a>
           <ul class="dropdown-menu">
             <% allCategories.forEach(c => { %>
-              <li><a class="dropdown-item" href="/buscar?categoria=<%= c.slug %>"><i class="bi <%= c.icon %> me-2 text-primary"></i><%= c.name %></a></li>
+              <li><a class="dropdown-item" href="/buscar?categoria=<%= c.slug %>"><i class="bi <%= c.icon %> me-2 <%= c.slug === 'jardineiro' ? 'text-success' : 'text-primary' %>"></i><%= c.name %></a></li>
             <% }) %>
           </ul>
         </li>
@@ -70,8 +74,8 @@
           </li>
         <% } else { %>
           <li class="nav-item"><a class="nav-link" href="/entrar">Entrar</a></li>
-          <li class="nav-item"><a class="btn btn-outline-primary btn-sm" href="/cadastro?tipo=prestador">Sou profissional</a></li>
-          <li class="nav-item"><a class="btn btn-primary btn-sm" href="/cadastro">Criar conta</a></li>
+          <li class="nav-item"><a class="btn btn-outline-primary btn-sm px-3" href="/cadastro?tipo=prestador">Sou profissional</a></li>
+          <li class="nav-item"><a class="btn btn-primary btn-sm px-3" href="/cadastro">Criar conta</a></li>
         <% } %>
       </ul>
     </div>

@@ -1,8 +1,9 @@
 <%- include('../partials/header') %>
 <div class="container py-5" style="max-width:520px">
+  <a href="/"><img src="/static/img/logo-trampuu.png" class="auth-logo" width="640" height="590" alt="<%= APP_NAME %>"></a>
   <div class="card shadow-sm"><div class="card-body p-4">
-    <h1 class="h4 fw-bold mb-1">Criar conta</h1>
-    <p class="text-body-secondary small">Depois você completará seu perfil e enviará os documentos para verificação.</p>
+    <h1 class="h4 fw-bold mb-1">Vamos começar</h1>
+    <p class="text-body-secondary small">Crie sua conta. Depois é só completar o perfil e enviar os documentos: conferimos todo mundo para a vizinhança ficar tranquila.</p>
     <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
     <form method="post" action="/cadastro" novalidate>
       <div class="btn-group w-100 mb-3" role="group">
@@ -11,11 +12,11 @@
         <input type="radio" class="btn-check" name="role" id="r-pro" value="prestador" <%= role === 'prestador' ? 'checked' : '' %>>
         <label class="btn btn-outline-primary" for="r-pro"><i class="bi bi-tools"></i> Sou profissional</label>
       </div>
-      <div class="mb-3"><label class="form-label">Nome completo</label><input name="name" class="form-control" value="<%= values.name || '' %>" required autocomplete="name"></div>
-      <div class="mb-3"><label class="form-label">E-mail</label><input type="email" name="email" class="form-control" value="<%= values.email || '' %>" required autocomplete="email"></div>
+      <div class="mb-3"><label class="form-label" for="name">Nome completo</label><input id="name" name="name" class="form-control" value="<%= values.name || '' %>" required autocomplete="name"></div>
+      <div class="mb-3"><label class="form-label" for="email">E-mail</label><input id="email" type="email" name="email" class="form-control" value="<%= values.email || '' %>" required autocomplete="email"></div>
       <div class="row g-3 mb-3">
-        <div class="col-sm-6"><label class="form-label">Senha</label><input type="password" name="password" class="form-control" minlength="8" required autocomplete="new-password"></div>
-        <div class="col-sm-6"><label class="form-label">Confirmar senha</label><input type="password" name="password2" class="form-control" required autocomplete="new-password"></div>
+        <div class="col-sm-6"><label class="form-label" for="password">Senha</label><input id="password" type="password" name="password" class="form-control" minlength="8" required autocomplete="new-password"></div>
+        <div class="col-sm-6"><label class="form-label" for="password2">Confirmar senha</label><input id="password2" type="password" name="password2" class="form-control" required autocomplete="new-password"></div>
       </div>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" name="terms" id="terms" <%= values.terms ? 'checked' : '' %>>

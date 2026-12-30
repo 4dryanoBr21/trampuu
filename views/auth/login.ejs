@@ -1,14 +1,16 @@
 <%- include('../partials/header') %>
 <div class="container py-5" style="max-width:440px">
+  <a href="/"><img src="/static/img/logo-trampuu.png" class="auth-logo" width="640" height="590" alt="<%= APP_NAME %>"></a>
   <div class="card shadow-sm"><div class="card-body p-4">
-    <h1 class="h4 fw-bold mb-3">Entrar</h1>
+    <h1 class="h4 fw-bold mb-1">Que bom te ver de novo</h1>
+    <p class="text-body-secondary small">Entre para acompanhar seus serviços e conversas.</p>
     <% if (error) { %><div class="alert alert-danger"><%= error %></div><% } %>
     <form method="post" action="/entrar">
-      <div class="mb-3"><label class="form-label">E-mail</label><input type="email" name="email" value="<%= email %>" class="form-control" required autofocus autocomplete="email"></div>
-      <div class="mb-3"><label class="form-label">Senha</label><input type="password" name="password" class="form-control" required autocomplete="current-password"></div>
+      <div class="mb-3"><label class="form-label" for="email">E-mail</label><input id="email" type="email" name="email" value="<%= email %>" class="form-control" required autofocus autocomplete="email"></div>
+      <div class="mb-3"><label class="form-label" for="password">Senha</label><input id="password" type="password" name="password" class="form-control" required autocomplete="current-password"></div>
       <button class="btn btn-primary w-100">Entrar</button>
     </form>
-    <p class="small text-center mt-3 mb-0">Não tem conta? <a href="/cadastro">Cadastre-se</a></p>
+    <p class="small text-center mt-3 mb-0">Ainda não tem conta? <a href="/cadastro">Cadastre-se</a></p>
   </div></div>
 </div>
 <%- include('../partials/footer') %>

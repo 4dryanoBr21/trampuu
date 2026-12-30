@@ -45,11 +45,11 @@
     <div class="row g-3 mb-4">
       <% [['bi-star-fill text-warning', stats.total ? stats.avg.toFixed(1).replace('.', ',') : '—', 'Nota média'],
           ['bi-chat-square-heart text-primary', stats.total, 'Avaliações'],
-          ['bi-lightning-charge text-info', jobs.filter(j => ['negociacao','em_andamento','aguardando_confirmacao'].includes(j.status)).length, 'Chamados ativos'],
+          ['bi-lightning-charge text-primary', jobs.filter(j => ['negociacao','em_andamento','aguardando_confirmacao'].includes(j.status)).length, 'Chamados ativos'],
           ['bi-check2-circle text-success', jobs.filter(j => j.status === 'concluido').length, 'Concluídos']].forEach(s => { %>
         <div class="col-6 col-lg-3"><div class="card shadow-sm h-100"><div class="card-body">
           <i class="bi <%= s[0] %> fs-4"></i>
-          <div class="fs-3 fw-bold"><%= s[1] %></div>
+          <div class="fs-3 fw-bold num"><%= s[1] %></div>
           <div class="small text-body-secondary"><%= s[2] %></div>
         </div></div></div>
       <% }) %>
@@ -62,7 +62,7 @@
     <h2 class="h5 fw-bold mt-4 mb-3"><%= label %> <span class="badge text-bg-light border"><%= list.length %></span></h2>
     <% if (!list.length) { %>
       <p class="text-body-secondary small"><%= label === 'Histórico' ? 'Nenhum chamado finalizado ainda.'
-        : user.role === 'cliente' ? 'Você ainda não abriu chamados. Encontre um profissional e solicite um orçamento.'
+        : user.role === 'cliente' ? 'Nenhum serviço em andamento. Precisando de alguém, a gente te ajuda a encontrar.'
         : 'Quando um cliente entrar em contato, o chamado aparecerá aqui.' %></p>
     <% } %>
     <div class="list-group shadow-sm">

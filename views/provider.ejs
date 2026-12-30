@@ -11,16 +11,16 @@
           <%- include('partials/avatar', { person: provider, size: 112 }) %>
           <div class="flex-grow-1">
             <h1 class="h3 fw-bold mb-1"><%= provider.name %>
-              <% if (provider.verification_status === 'aprovado') { %><span class="badge text-bg-primary fs-6 align-middle"><i class="bi bi-patch-check-fill"></i> Verificado</span><% } %>
+              <% if (provider.verification_status === 'aprovado') { %><span class="badge text-bg-success fs-6 align-middle"><i class="bi bi-patch-check-fill"></i> Profissional Verificado</span><% } %>
             </h1>
             <div class="mb-2">
-              <% categories.forEach(c => { %><a href="/buscar?categoria=<%= c.slug %>" class="badge rounded-pill text-bg-light border text-decoration-none me-1"><i class="bi <%= c.icon %>"></i> <%= c.name %></a><% }) %>
+              <% categories.forEach(c => { %><a href="/buscar?categoria=<%= c.slug %>" class="badge rounded-pill <%= c.slug === 'jardineiro' ? 'badge-garden' : 'text-bg-light' %> border text-decoration-none me-1"><i class="bi <%= c.icon %>"></i> <%= c.name %></a><% }) %>
             </div>
             <div class="d-flex flex-wrap gap-3 small text-body-secondary">
-              <span><% if (stats.total) { %><%- include('partials/stars', { value: stats.avg }) %> <strong class="text-body"><%= stats.avg.toFixed(1).replace('.', ',') %></strong> (<%= stats.total %> avaliaç<%= stats.total === 1 ? 'ão' : 'ões' %>)<% } else { %>Sem avaliações ainda<% } %></span>
+              <span><% if (stats.total) { %><%- include('partials/stars', { value: stats.avg }) %> <strong class="text-body num"><%= stats.avg.toFixed(1).replace('.', ',') %></strong> (<%= stats.total %> avaliaç<%= stats.total === 1 ? 'ão' : 'ões' %>)<% } else { %>Sem avaliações ainda<% } %></span>
               <span><i class="bi bi-check2-circle"></i> <%= jobsDone %> serviços concluídos</span>
               <% if (provider.years_experience) { %><span><i class="bi bi-award"></i> <%= provider.years_experience %> anos de experiência</span><% } %>
-              <span><i class="bi bi-calendar3"></i> Na plataforma desde <%= h.dateBR(provider.created_at, false) %></span>
+              <span><i class="bi bi-calendar3"></i> No Trampuu desde <%= h.dateBR(provider.created_at, false) %></span>
             </div>
           </div>
         </div>
@@ -35,7 +35,7 @@
 
       <div class="card shadow-sm mt-4" id="portfolio"><div class="card-body">
         <h2 class="h5 fw-bold mb-3"><i class="bi bi-images text-primary"></i> Portfólio · antes e depois</h2>
-        <% if (!portfolio.length) { %><p class="text-body-secondary mb-0">Nenhum trabalho publicado ainda.</p><% } %>
+        <% if (!portfolio.length) { %><p class="text-body-secondary mb-0">Nenhum trabalho publicado ainda.</p><% } else { %>
         <div class="row g-3">
           <% portfolio.forEach(item => { %>
             <div class="col-md-6">
@@ -60,6 +60,7 @@
             </div>
           <% }) %>
         </div>
+        <% } %>
       </div></div>
 
       <div class="card shadow-sm mt-4" id="avaliacoes"><div class="card-body">
@@ -67,7 +68,7 @@
         <% if (stats.total) { %>
           <div class="row align-items-center mb-4 g-3">
             <div class="col-sm-4 text-center">
-              <div class="display-4 fw-bold"><%= stats.avg.toFixed(1).replace('.', ',') %></div>
+              <div class="display-4 fw-bold num"><%= stats.avg.toFixed(1).replace('.', ',') %></div>
               <%- include('partials/stars', { value: stats.avg }) %>
               <div class="small text-body-secondary"><%= stats.total %> avaliaç<%= stats.total === 1 ? 'ão' : 'ões' %></div>
             </div>
@@ -99,7 +100,7 @@
     </div>
 
     <div class="col-lg-4">
-      <div class="card shadow-sm sticky-lg-top" style="top:80px"><div class="card-body">
+      <div class="card shadow-sm sticky-lg-top sticky-offset"><div class="card-body">
         <% if (isOwner) { %>
           <h2 class="h6 fw-bold">Este é o seu perfil público</h2>
           <div class="d-grid gap-2">
@@ -108,7 +109,7 @@
           </div>
         <% } else { %>
           <h2 class="h6 fw-bold">Precisa de um serviço?</h2>
-          <p class="small text-body-secondary">Descreva o problema, envie fotos e negocie direto com <%= provider.name.split(' ')[0] %> pelo chat seguro.</p>
+          <p class="small text-body-secondary">Conte o que você precisa, mande fotos e combine direto com <%= provider.name.split(' ')[0] %> pelo chat.</p>
           <div class="d-grid">
             <% if (!user || user.role === 'cliente') { %>
               <a href="/chamados/novo?prestador=<%= provider.id %>" class="btn btn-primary btn-lg"><i class="bi bi-chat-dots"></i> Solicitar orçamento</a>

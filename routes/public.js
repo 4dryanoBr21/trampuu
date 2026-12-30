@@ -25,7 +25,7 @@ router.get('/', (req, res) => {
     SELECT r.*, c.name AS client_name, p.name AS provider_name, p.id AS provider_id
     FROM reviews r JOIN users c ON c.id = r.client_id JOIN users p ON p.id = r.provider_id
     WHERE r.comment IS NOT NULL AND r.comment <> '' ORDER BY r.created_at DESC LIMIT 3`);
-  res.render('home', { title: 'Serviços domésticos com segurança', categories, featured, latestReviews });
+  res.render('home', { title: 'Mão de obra de confiança perto de você', categories, featured, latestReviews });
 });
 
 router.get('/buscar', (req, res) => {
