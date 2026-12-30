@@ -2,7 +2,7 @@
 <div class="container py-4" style="max-width:960px">
   <a href="/admin" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Administração</a>
   <h1 class="h3 fw-bold mt-2 mb-1"><i class="bi bi-qr-code"></i> Configuração do PIX</h1>
-  <p class="text-body-secondary small mb-4">Os usuários pagam a taxa única de inscrição para esta chave. O QR Code e o Copia e Cola são gerados com o valor e um identificador por usuário.</p>
+  <p class="text-body-secondary small mb-4">Os clientes pagam os serviços (valor + <%= h.FEE_PERCENT %>% de taxa) para esta chave. O valor fica retido aqui até o cliente liberar, e então é repassado à chave PIX do profissional. O QR Code é gerado com o valor e um identificador por chamado.</p>
   <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
   <div class="row g-4">
     <div class="col-lg-7">
@@ -28,12 +28,6 @@
             <label class="form-label">Cidade do recebedor</label>
             <input name="city" class="form-control" value="<%= cfg.city %>" required maxlength="40" placeholder="São Paulo">
           </div>
-          <div class="col-md-5">
-            <label class="form-label">Valor da taxa de inscrição</label>
-            <div class="input-group"><span class="input-group-text">R$</span>
-              <input name="fee" class="form-control" inputmode="decimal" value="<%= (cfg.feeCents / 100).toFixed(2).replace('.', ',') %>" required></div>
-            <div class="form-text">Mínimo de <%= h.money(MIN) %>. Cobrada uma única vez por usuário.</div>
-          </div>
         </div>
         <button class="btn btn-primary mt-4"><i class="bi bi-save"></i> Salvar configuração</button>
       </div></form>
@@ -43,7 +37,7 @@
         <h2 class="h6 fw-bold">Pré-visualização</h2>
         <% if (preview) { %>
           <img src="<%= preview.qr %>" alt="QR Code de teste" class="img-fluid border rounded p-2 bg-white" style="max-width:220px">
-          <div class="fw-bold num text-primary fs-5 mt-2"><%= h.money(preview.feeCents) %></div>
+          <div class="fw-bold num text-primary fs-5 mt-2"><%= h.money(preview.amountCents) %> <small class="text-body-secondary fw-normal">(valor de teste)</small></div>
           <div class="small text-body-secondary mb-2"><%= preview.name %> · <%= preview.keyLabel %>: <span class="font-monospace"><%= preview.key %></span></div>
           <div class="input-group input-group-sm">
             <input id="pix-preview" class="form-control font-monospace" value="<%= preview.code %>" readonly>
@@ -51,7 +45,7 @@
           </div>
           <p class="small text-body-secondary mt-3 mb-0"><i class="bi bi-info-circle"></i> Leia este QR Code no app do seu banco (sem concluir o pagamento) para conferir se o recebedor e o valor aparecem certos.</p>
         <% } else { %>
-          <p class="text-body-secondary small mt-4">Salve a configuração para gerar o QR Code. Enquanto não houver chave configurada, os usuários verão “pagamento indisponível”.</p>
+          <p class="text-body-secondary small mt-4">Salve a configuração para gerar o QR Code. Enquanto não houver chave configurada, os clientes não conseguem pagar os serviços.</p>
         <% } %>
       </div></div>
     </div>

@@ -1,0 +1,87 @@
+<%- include('../partials/header') %>
+<div class="container py-4" style="max-width:960px">
+  <h1 class="h3 fw-bold mb-1"><i class="bi bi-qr-code"></i> Recebimentos via PIX</h1>
+  <p class="text-body-secondary small mb-4">
+    O cliente paga o serviço à plataforma, que guarda o valor com segurança até ele aprovar o trabalho.
+    Depois da aprovação, o valor combinado é repassado <strong>integralmente</strong> para a chave PIX abaixo
+    (a taxa de <%= h.FEE_PERCENT %>% da plataforma é paga pelo cliente, à parte).
+  </p>
+  <% if (errors.length) { %><div class="alert alert-danger"><ul class="mb-0"><% errors.forEach(e => { %><li><%= e %></li><% }) %></ul></div><% } %>
+
+  <div class="row g-4">
+    <div class="col-lg-6">
+      <div class="card shadow-sm h-100"><div class="card-body">
+        <% if (user.pix_key) { %>
+          <h2 class="h6 fw-bold">Chave cadastrada</h2>
+          <div class="p-3 bg-body-tertiary rounded mb-3 small">
+            <div><strong><%= KEY_TYPES[user.pix_key_type] || 'Chave' %>:</strong> <span class="font-monospace"><%= user.pix_key %></span></div>
+            <div><strong>Titular:</strong> <%= user.pix_holder %></div>
+            <div class="text-body-secondary">Atualizada em <%= h.dateBR(user.pix_updated_at) %></div>
+          </div>
+          <h2 class="h6 fw-bold">Alterar chave</h2>
+        <% } else { %>
+          <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle"></i> Cadastre uma chave PIX para poder informar o valor dos serviços aos clientes.</div>
+          <h2 class="h6 fw-bold">Cadastrar chave</h2>
+        <% } %>
+        <% if (locked) { %>
+          <div class="alert alert-info small mb-0"><i class="bi bi-send"></i> Há um repasse em processamento para a chave atual. Você poderá alterá-la assim que ele for concluído.</div>
+        <% } else { %>
+        <form method="post" action="/conta/pix">
+          <div class="row g-3">
+            <div class="col-md-5">
+              <label class="form-label">Tipo da chave</label>
+              <select name="key_type" class="form-select" required>
+                <option value="">Selecione</option>
+                <% const selType = values.key_type || user.pix_key_type; %>
+                <% Object.entries(KEY_TYPES).forEach(([k, label]) => { %><option value="<%= k %>" <%= selType === k ? 'selected' : '' %>><%= label %></option><% }) %>
+              </select>
+            </div>
+            <div class="col-md-7">
+              <label class="form-label">Chave PIX</label>
+              <input name="key" class="form-control font-monospace" value="<%= values.key || '' %>" required maxlength="120" placeholder="CPF, CNPJ, e-mail, telefone…">
+            </div>
+            <div class="col-12">
+              <label class="form-label">Nome do titular da conta</label>
+              <input name="holder" class="form-control" value="<%= values.holder || user.pix_holder || user.name %>" required maxlength="120">
+              <div class="form-text">Use uma conta no seu nome: o repasse é conferido com os dados verificados do seu cadastro.</div>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Sua senha</label>
+              <input type="password" name="password" class="form-control" required autocomplete="current-password">
+              <div class="form-text">Por segurança, confirmamos sua senha para alterar onde você recebe.</div>
+            </div>
+          </div>
+          <button class="btn btn-primary mt-3"><i class="bi bi-save"></i> Salvar chave PIX</button>
+        </form>
+        <% } %>
+      </div></div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="card shadow-sm h-100"><div class="card-body">
+        <h2 class="h6 fw-bold">Como funciona o pagamento</h2>
+        <ol class="small text-body-secondary ps-3">
+          <li>Você combina o serviço com o cliente pelo chat.</li>
+          <li>Envia a proposta com o <strong>valor do serviço</strong>.</li>
+          <li>O cliente vê o valor + <%= h.FEE_PERCENT %>% de taxa da plataforma e paga via PIX.</li>
+          <li>O pagamento fica <strong>retido na plataforma</strong> e você é avisado para começar.</li>
+          <li>Você atualiza o andamento e marca o serviço como concluído.</li>
+          <li>O cliente aprova e libera o pagamento, que é transferido para a sua chave PIX.</li>
+        </ol>
+        <h2 class="h6 fw-bold mt-4">Meus recebimentos</h2>
+        <% if (!payouts.length) { %><p class="small text-body-secondary mb-0">Nenhum pagamento ainda.</p><% } %>
+        <ul class="list-group list-group-flush small">
+          <% payouts.forEach(p => { const ps = h.PAYMENT_STATUS[p.status]; %>
+            <li class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
+              <span class="text-truncate"><a href="/chamados/<%= p.job_id %>"><%= p.title %></a><br>
+                <span class="badge text-bg-<%= ps.color %>"><%= ps.label %></span></span>
+              <span class="text-nowrap fw-semibold"><%= h.money(p.service_cents) %>
+                <% if (p.payout_receipt_file) { %><a href="/arquivos/repasse/<%= p.id %>" target="_blank" title="Comprovante do repasse"><i class="bi bi-receipt"></i></a><% } %></span>
+            </li>
+          <% }) %>
+        </ul>
+      </div></div>
+    </div>
+  </div>
+</div>
+<%- include('../partials/footer') %>

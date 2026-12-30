@@ -84,3 +84,44 @@ document.addEventListener('click', async e => {
   btn.innerHTML = '<i class="bi bi-check2"></i> Copiado!';
   setTimeout(() => { btn.innerHTML = original; }, 2000);
 });
+
+// Confirmações (substitui os atributos onsubmit/onclick inline, bloqueados pela CSP).
+// O texto vem de data-confirm e é exibido como texto puro — nunca executado como código.
+document.addEventListener('submit', e => {
+  const form = e.target.closest('form[data-confirm]');
+  if (form && !confirm(form.dataset.confirm)) e.preventDefault();
+});
+document.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-confirm], input[type=submit][data-confirm]');
+  if (btn && !confirm(btn.dataset.confirm)) e.preventDefault();
+});
+
+// Linhas clicáveis (data-href) — apenas caminhos internos
+document.addEventListener('click', e => {
+  const row = e.target.closest('[data-href]');
+  if (!row || e.target.closest('a, button, input, form')) return;
+  const href = row.dataset.href;
+  if (/^\/(?![\/\\])/.test(href)) location.href = href;
+});
+
+// Prévia do valor que o cliente vai pagar (serviço + taxa da plataforma) ao digitar o valor do serviço
+function parseBRL(s) {
+  s = String(s || '').trim().replace(/^R\$\s*/i, '').replace(/\s+/g, '');
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d+,\d{1,2}$/.test(s)) s = s.replace(',', '.');
+  else if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  const n = Math.round(Number(s) * 100);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+document.addEventListener('input', e => {
+  const input = e.target.closest('[data-fee-percent]');
+  if (!input) return;
+  const out = document.querySelector(input.dataset.feeTarget);
+  if (!out) return;
+  const cents = parseBRL(input.value);
+  const pct = Number(input.dataset.feePercent);
+  const brl = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  if (!cents) { out.textContent = `Você recebe o valor integral. O cliente paga o valor + ${pct}% de taxa da plataforma.`; return; }
+  const fee = Math.round(cents * pct / 100);
+  out.textContent = `Você recebe ${brl(cents)}. O cliente paga ${brl(cents + fee)} (taxa da plataforma: ${brl(fee)}).`;
+});

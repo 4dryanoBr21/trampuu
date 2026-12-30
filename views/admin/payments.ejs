@@ -1,64 +1,92 @@
 <%- include('../partials/header') %>
 <div class="container py-4">
   <a href="/admin" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Administração</a>
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 mb-3">
-    <h1 class="h3 fw-bold mb-0"><i class="bi bi-cash-coin"></i> Pagamentos da taxa</h1>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 mb-1">
+    <h1 class="h3 fw-bold mb-0"><i class="bi bi-cash-coin"></i> Pagamentos dos serviços</h1>
     <a href="/admin/pix" class="btn btn-outline-primary btn-sm"><i class="bi bi-qr-code"></i> Configurar PIX</a>
   </div>
-  <ul class="nav nav-pills mb-3">
-    <% [['em_analise', 'Aguardando validação'], ['aprovado', 'Confirmados'], ['rejeitado', 'Recusados']].forEach(([k, label]) => { %>
-      <li class="nav-item"><a class="nav-link <%= status === k ? 'active text-white' : '' %>" href="?status=<%= k %>"><%= label %> <span class="badge text-bg-light border"><%= counts[k] || 0 %></span></a></li>
+  <p class="small text-body-secondary mb-3">O cliente paga serviço + <%= h.FEE_PERCENT %>% para a chave da plataforma. Confirme o recebimento, mantenha o valor retido e, quando o cliente liberar, transfira o valor do serviço para a chave PIX do profissional.</p>
+  <ul class="nav nav-pills mb-3 flex-wrap">
+    <% const tabLabels = { em_analise: 'Confirmar recebimento', retido: 'Retidos', liberado: 'A repassar', repassado: 'Repassados', aguardando_pagamento: 'Aguardando cliente', rejeitado: 'Recusados', estornado: 'Estornados' }; %>
+    <% PAY_TABS.forEach(k => { %>
+      <li class="nav-item"><a class="nav-link <%= status === k ? 'active text-white' : '' %>" href="?status=<%= k %>"><%= tabLabels[k] %> <span class="badge text-bg-light border"><%= counts[k] || 0 %></span></a></li>
     <% }) %>
   </ul>
 
   <% if (!payments.length) { %><p class="text-body-secondary">Nenhum pagamento nesta lista.</p><% } %>
   <div class="row g-3">
-    <% payments.forEach(p => { %>
+    <% payments.forEach(p => { const ps = h.PAYMENT_STATUS[p.status]; %>
       <div class="col-md-6 col-xl-4"><div class="card shadow-sm h-100"><div class="card-body d-flex flex-column">
-        <div class="d-flex justify-content-between">
-          <div><strong><%= p.name %></strong> <span class="badge text-bg-light border"><%= p.role %></span><br><small class="text-body-secondary"><%= p.email %></small></div>
-          <div class="text-end"><div class="fw-bold num text-primary"><%= p.exempt ? 'Isento' : h.money(p.amount_cents) %></div><small class="text-body-secondary"><%= h.dateBR(p.submitted_at) %></small></div>
+        <div class="d-flex justify-content-between gap-2">
+          <div class="min-w-0"><a href="/chamados/<%= p.job_id %>" class="fw-semibold">#<%= p.job_id %> · <%= p.title %></a><br>
+            <span class="badge text-bg-<%= ps.color %>"><%= ps.label %></span></div>
+          <div class="text-end"><div class="fw-bold num text-primary"><%= h.money(p.total_cents) %></div><small class="text-body-secondary">total pago</small></div>
         </div>
         <dl class="small mt-2 mb-2">
-          <% if (p.payer_name) { %><dt class="d-inline">Pagador:</dt> <dd class="d-inline"><%= p.payer_name %></dd><br><% } %>
+          <dt class="d-inline">Cliente:</dt> <dd class="d-inline"><%= p.client_name %> <span class="text-body-secondary">(<%= p.client_email %>)</span></dd><br>
+          <dt class="d-inline">Profissional:</dt> <dd class="d-inline"><%= p.provider_name %> <span class="text-body-secondary">(<%= p.provider_email %>)</span></dd><br>
+          <dt class="d-inline">Serviço:</dt> <dd class="d-inline"><%= h.money(p.service_cents) %></dd> ·
+          <dt class="d-inline">Taxa:</dt> <dd class="d-inline"><%= h.money(p.fee_cents) %></dd><br>
           <dt class="d-inline">Identificador:</dt> <dd class="d-inline font-monospace"><%= p.txid %></dd>
+          <% if (p.payer_name) { %><br><dt class="d-inline">Pagador:</dt> <dd class="d-inline"><%= p.payer_name %></dd><% } %>
+          <% if (p.submitted_at) { %><br><dt class="d-inline">Comprovante enviado:</dt> <dd class="d-inline"><%= h.dateBR(p.submitted_at) %></dd><% } %>
           <% if (p.admin_note) { %><br><dt class="d-inline">Obs.:</dt> <dd class="d-inline"><%= p.admin_note %></dd><% } %>
-          <% if (p.reviewer) { %><br><dt class="d-inline">Validado por:</dt> <dd class="d-inline"><%= p.reviewer %> em <%= h.dateBR(p.reviewed_at) %></dd><% } %>
+          <% if (p.reviewer) { %><br><dt class="d-inline">Última ação:</dt> <dd class="d-inline"><%= p.reviewer %></dd><% } %>
         </dl>
-        <% if (p.receipt_file) { %>
+        <% if (p.receipt_file && ['em_analise','retido','rejeitado'].includes(p.status)) { %>
           <% if (p.receipt_file.endsWith('.pdf')) { %>
             <a href="/arquivos/pagamento/<%= p.id %>" target="_blank" class="btn btn-outline-secondary btn-sm mb-2"><i class="bi bi-file-pdf"></i> Abrir comprovante (PDF)</a>
           <% } else { %>
             <a href="/arquivos/pagamento/<%= p.id %>" target="_blank"><img src="/arquivos/pagamento/<%= p.id %>" class="img-fluid rounded border mb-2" style="max-height:220px;object-fit:contain;width:100%" alt="Comprovante"></a>
           <% } %>
         <% } %>
+
         <% if (p.status === 'em_analise') { %>
-          <form method="post" action="/admin/pagamentos/<%= p.id %>" class="mt-auto">
-            <p class="small text-body-secondary mb-2"><i class="bi bi-bank"></i> Confira no extrato da conta se o PIX de <strong><%= h.money(p.amount_cents) %></strong> foi recebido.</p>
-            <input name="note" class="form-control form-control-sm mb-2" placeholder="Motivo (em caso de recusa)">
+          <form method="post" action="/admin/pagamentos/<%= p.id %>/confirmar" class="mt-auto">
+            <p class="small text-body-secondary mb-2"><i class="bi bi-bank"></i> Confira no extrato se o PIX de <strong><%= h.money(p.total_cents) %></strong> (identificador <span class="font-monospace"><%= p.txid %></span>) foi recebido.</p>
+            <input name="note" class="form-control form-control-sm mb-2" maxlength="300" placeholder="Motivo (em caso de recusa)">
             <div class="d-flex gap-2">
-              <button name="decision" value="aprovar" class="btn btn-success btn-sm flex-grow-1" onclick="return confirm('Confirmar que o PIX foi recebido e liberar o acesso?')"><i class="bi bi-check-lg"></i> Confirmar recebimento</button>
+              <button name="decision" value="aprovar" class="btn btn-success btn-sm flex-grow-1" data-confirm="Confirmar que o PIX foi recebido? O valor ficará retido e o profissional poderá iniciar."><i class="bi bi-check-lg"></i> Confirmar recebimento</button>
               <button name="decision" value="rejeitar" class="btn btn-outline-danger btn-sm">Recusar</button>
             </div>
           </form>
         <% } %>
+
+        <% if (p.status === 'retido') { %>
+          <form method="post" action="/admin/pagamentos/<%= p.id %>/mediar" class="mt-auto">
+            <p class="small text-body-secondary mb-2"><i class="bi bi-safe"></i> Valor retido. Chamado: <strong><%= h.JOB_STATUS[p.job_status].label %></strong>. Use apenas em caso de disputa ou se o cliente não liberar.</p>
+            <input name="note" class="form-control form-control-sm mb-2" maxlength="300" required minlength="5" placeholder="Motivo da decisão">
+            <div class="d-flex gap-2">
+              <button name="decision" value="liberar" class="btn btn-outline-success btn-sm flex-grow-1" data-confirm="Liberar o valor ao profissional?">Liberar ao profissional</button>
+              <button name="decision" value="estornar" class="btn btn-outline-danger btn-sm" data-confirm="Estornar o pagamento ao cliente? O chamado será cancelado e você deverá devolver o PIX pelo app do banco.">Estornar</button>
+            </div>
+          </form>
+        <% } %>
+
+        <% if (p.status === 'liberado') { %>
+          <div class="p-2 bg-body-tertiary rounded small mb-2 mt-auto">
+            <div class="fw-semibold mb-1"><i class="bi bi-send"></i> Transferir <%= h.money(p.service_cents) %> para:</div>
+            <% if (p.payout_pix_key) { %>
+              <div><strong><%= p.payout_pix_type %>:</strong> <span class="font-monospace"><%= p.payout_pix_key %></span></div>
+              <div><strong>Titular:</strong> <%= p.payout_pix_holder %></div>
+            <% } else { %>
+              <div class="text-danger">Profissional sem chave PIX cadastrada. Entre em contato antes de transferir.</div>
+            <% } %>
+            <div class="text-body-secondary">Liberado em <%= h.dateBR(p.released_at) %></div>
+          </div>
+          <form method="post" action="/admin/pagamentos/<%= p.id %>/repassar" enctype="multipart/form-data">
+            <input type="file" name="receipt" class="form-control form-control-sm mb-2" accept="image/*,application/pdf">
+            <input name="note" class="form-control form-control-sm mb-2" maxlength="300" placeholder="Observação (opcional)">
+            <button class="btn btn-success btn-sm w-100" data-confirm="Confirmar que o PIX de <%= h.money(p.service_cents) %> foi enviado ao profissional?"><i class="bi bi-check2-circle"></i> Marcar como repassado</button>
+          </form>
+        <% } %>
+
+        <% if (p.status === 'repassado') { %>
+          <div class="small text-success mt-auto"><i class="bi bi-check-circle"></i> Repassado em <%= h.dateBR(p.paid_out_at) %> para <span class="font-monospace"><%= p.payout_pix_key %></span>
+            <% if (p.payout_receipt_file) { %> · <a href="/arquivos/repasse/<%= p.id %>" target="_blank">comprovante</a><% } %></div>
+        <% } %>
       </div></div></div>
     <% }) %>
   </div>
-
-  <% if (unpaid.length) { %>
-    <div class="card shadow-sm mt-4"><div class="card-body">
-      <h2 class="h6 fw-bold">Usuários que ainda não enviaram pagamento <span class="badge text-bg-light border"><%= unpaid.length %></span></h2>
-      <div class="table-responsive"><table class="table table-sm align-middle mb-0">
-        <thead><tr><th>Nome</th><th>Tipo</th><th>E-mail</th><th>Cadastro</th><th></th></tr></thead>
-        <tbody>
-          <% unpaid.forEach(u => { %>
-            <tr><td><%= u.name %></td><td><%= u.role %></td><td><%= u.email %></td><td class="small"><%= h.dateBR(u.created_at, false) %></td>
-              <td class="text-end"><form method="post" action="/admin/usuarios/<%= u.id %>/isentar" onsubmit="return confirm('Liberar <%= u.name %> sem cobrar a taxa?')"><button class="btn btn-sm btn-outline-secondary">Isentar</button></form></td></tr>
-          <% }) %>
-        </tbody>
-      </table></div>
-    </div></div>
-  <% } %>
 </div>
 <%- include('../partials/footer') %>

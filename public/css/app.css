@@ -271,6 +271,9 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, summary:focus-visible
 }
 @media (max-width: 576px) {
   .brand-logo { height: 38px; }
+  /* seis etapas não cabem em uma linha: vira grade 3 x 2 */
+  .job-steps { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:.75rem .5rem; }
+  .job-step:nth-child(3n)::after { display:none; }
   .job-step small { font-size: .7rem; }
   .chat-body { height: 55vh; }
 }

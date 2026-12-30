@@ -3,8 +3,8 @@
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
       <h1 class="h3 fw-bold mb-0">Olá, <%= user.name.split(' ')[0] %>!</h1>
-      <span class="text-body-secondary small"><%= user.role === 'prestador' ? 'Painel do profissional' : 'Painel do cliente' %> ·
-        <span class="badge text-bg-<%= h.VERIFICATION[user.verification_status].color %>"><%= h.VERIFICATION[user.verification_status].label %></span></span>
+      <span class="text-body-secondary small"><%= user.role === 'prestador' ? 'Painel do profissional' : 'Painel do cliente' %>
+        <% if (user.role === 'prestador') { %>· <span class="badge text-bg-<%= h.VERIFICATION[user.verification_status].color %>"><%= h.VERIFICATION[user.verification_status].label %></span><% } %></span>
     </div>
     <% if (user.role === 'cliente') { %><a href="/buscar" class="btn btn-primary"><i class="bi bi-search"></i> Encontrar profissional</a>
     <% } else { %><a href="/prestador/<%= user.id %>" class="btn btn-outline-primary"><i class="bi bi-eye"></i> Ver meu perfil público</a><% } %>
@@ -18,13 +18,11 @@
   <% } %>
 
   <% if (pending.length) { %>
-    <% const steps = user.role === 'prestador' ? 6 : 4; %>
+    <% const steps = 7; %>
     <div class="card border-warning shadow-sm mb-4"><div class="card-body">
       <h2 class="h5 fw-bold"><i class="bi bi-shield-exclamation text-warning"></i> Complete seu cadastro</h2>
       <p class="small text-body-secondary mb-2">
-        <%= user.role === 'prestador'
-          ? 'Seu perfil só aparece nas buscas depois que tudo estiver completo e seus documentos forem aprovados.'
-          : 'Por segurança, para contatar profissionais você precisa ter documentos aprovados e endereço completo.' %>
+        Seu perfil só aparece nas buscas depois que seus documentos forem aprovados. Para cobrar pelos serviços, cadastre sua chave PIX.
       </p>
       <div class="progress mb-3" style="height:6px"><div class="progress-bar bg-warning" style="width:<%= Math.max(10, (1 - pending.length / steps) * 100) %>%"></div></div>
       <div class="list-group">
@@ -45,7 +43,7 @@
     <div class="row g-3 mb-4">
       <% [['bi-star-fill text-warning', stats.total ? stats.avg.toFixed(1).replace('.', ',') : '—', 'Nota média'],
           ['bi-chat-square-heart text-primary', stats.total, 'Avaliações'],
-          ['bi-lightning-charge text-primary', jobs.filter(j => ['negociacao','em_andamento','aguardando_confirmacao'].includes(j.status)).length, 'Chamados ativos'],
+          ['bi-lightning-charge text-primary', jobs.filter(j => ['negociacao','aguardando_pagamento','em_andamento','aguardando_confirmacao'].includes(j.status)).length, 'Chamados ativos'],
           ['bi-check2-circle text-success', jobs.filter(j => j.status === 'concluido').length, 'Concluídos']].forEach(s => { %>
         <div class="col-6 col-lg-3"><div class="card shadow-sm h-100"><div class="card-body">
           <i class="bi <%= s[0] %> fs-4"></i>
@@ -56,7 +54,7 @@
     </div>
   <% } %>
 
-  <% const active = jobs.filter(j => ['negociacao','em_andamento','aguardando_confirmacao'].includes(j.status));
+  <% const active = jobs.filter(j => ['negociacao','aguardando_pagamento','em_andamento','aguardando_confirmacao'].includes(j.status) || (j.status === 'concluido' && j.payment_status === 'retido'));
      const past = jobs.filter(j => !active.includes(j)); %>
   <% [['Chamados ativos', active], ['Histórico', past]].forEach(([label, list]) => { %>
     <h2 class="h5 fw-bold mt-4 mb-3"><%= label %> <span class="badge text-bg-light border"><%= list.length %></span></h2>
@@ -81,6 +79,8 @@
               <div class="d-flex gap-2 align-items-center mt-1 flex-wrap">
                 <span class="badge text-bg-<%= st.color %>"><i class="bi <%= st.icon %>"></i> <%= st.label %></span>
                 <% if (j.agreed_price_cents) { %><span class="badge text-bg-light border"><%= h.money(j.agreed_price_cents) %></span><% } %>
+                <% if (j.payment_status && h.PAYMENT_STATUS[j.payment_status]) { const ps = h.PAYMENT_STATUS[j.payment_status]; %><span class="badge text-bg-<%= ps.color %> border"><i class="bi <%= ps.icon %>"></i> <%= ps.label %></span><% } %>
+                <% if (j.status === 'concluido' && j.payment_status === 'retido' && user.role === 'cliente') { %><span class="badge text-bg-warning"><i class="bi bi-unlock"></i> Libere o pagamento</span><% } %>
                 <% if (j.unread) { %><span class="badge rounded-pill text-bg-danger"><%= j.unread %> nova<%= j.unread > 1 ? 's' : '' %></span><% } %>
                 <% if (j.status === 'concluido' && !j.reviewed && user.role === 'cliente') { %><span class="badge text-bg-warning"><i class="bi bi-star"></i> Avalie</span><% } %>
                 <% if (j.last_message) { %><span class="small text-body-secondary text-truncate" style="max-width:340px"><%= j.last_message %></span><% } %>

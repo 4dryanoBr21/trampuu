@@ -29,7 +29,7 @@ services:
     command:
       - >-
         printf 'version: 3\nagent:\n  web_addr: 0.0.0.0:4040\n' > /tmp/ngrok.yml &&
-        exec ngrok http http://app:3000 --config /tmp/ngrok.yml --log stdout --log-format logfmt
+        exec ngrok http http://app:3000 --config /tmp/ngrok.yml --inspect=false --log stdout --log-format logfmt
         $${NGROK_DOMAIN:+--url=$$NGROK_DOMAIN}
     ports:
       - "127.0.0.1:4040:4040"                  # painel de inspeção: http://localhost:4040
